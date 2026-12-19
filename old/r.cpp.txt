@@ -1,0 +1,134 @@
+/* #include <Arduino.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <image.h>
+
+#define SCREEN_WIDTH  128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET    -1
+#define SCREEN_ADDR   0x3C
+#define SW 10
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+
+class Button{
+  private:
+    int _pin;
+    int _pullUpOrDown;
+    unsigned long _lastDebounceTime;
+    unsigned long _debounceDelay;
+    unsigned long _longPressDelay;
+    unsigned long _multiClickTimeout;
+    unsigned long _pressStartTime;
+    unsigned long _lastClickTime;
+    int _lastButtonState;
+    int _ButtonState;
+    int _multiClicked;
+    int _pressedState;
+    bool _longPressTriggered;
+  
+    public:
+      Button(int pin,int pullUpOrDown = 0){
+        _pin = pin;
+        pinMode(_pin,INPUT);
+        _pullUpOrDown = pullUpOrDown;
+        _lastDebounceTime = 0;
+        _pressedState = (_pullUpOrDown == 1) ? LOW : HIGH;
+        _lastButtonState = !_pressedState;
+        _ButtonState = !_pressedState;
+        _multiClicked = 0;
+        _lastClickTime = 0;
+        _multiClickTimeout = 400;      
+        _debounceDelay = 40;
+        _pressStartTime = 0;
+        _longPressDelay = 800;
+        _longPressTriggered = false;
+      }
+
+      int checkClicked(){
+        int _ButtonCurrentState = digitalRead(_pin);
+        if(_ButtonCurrentState != _lastButtonState){
+          _lastDebounceTime = millis();
+        }
+        _lastButtonState = _ButtonCurrentState;
+
+
+
+        if(millis() - _lastDebounceTime > _debounceDelay){
+          if(_ButtonCurrentState != _ButtonState){ // <--- EDGE Detection
+            _ButtonState = _ButtonCurrentState;
+
+            if(_ButtonState == _pressedState){ // <-- It runs once the exact moment we push the button
+
+              _pressStartTime = millis();
+              _longPressTriggered = false;
+             
+            }else{
+              if(!_longPressTriggered){  // <-- Runs when released
+                _multiClicked++;
+                _lastClickTime = millis();
+              }
+            }
+          }
+        }
+
+      if (_ButtonState != _pressedState && _multiClicked > 0 && (millis() - _lastClickTime) > _multiClickTimeout) {
+        int totalClicks = _multiClicked;
+        _multiClicked = 0;
+        return totalClicks;
+      }
+        // Runs on EVERY loop() cycle while the button is held down
+        if(_ButtonState == _pressedState && !_longPressTriggered){
+          if((millis() - _pressStartTime) >= _longPressDelay){
+            _longPressTriggered = true;
+            _multiClicked = 0;
+            return -1;
+          } 
+        }
+
+        return 0;
+      }
+};
+
+Button btn1(SW,1);
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(8, 9);
+
+  delay(100);
+  if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDR)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    for (;;);
+  }
+  display.setRotation(0);
+  display.clearDisplay();
+  display.display();
+}
+
+void loop() {
+  //
+  int st = btn1.checkClicked();
+  if(st == 1){
+      Serial.println(st);
+  }else if(st == 2){
+    Serial.println(st);
+  }else if(st >= 3){
+    Serial.println(st);
+  }else if(st == -1){
+    Serial.println("LONG PRESS");
+  }
+  static uint16_t frameIdx = 0;
+  static unsigned long lastMs = 0;
+  const uint8_t* frames[] = {frame0, frame1, frame2, frame3, frame4, frame5, frame6, frame7};
+  const uint16_t numFrames = 8;
+  if (millis() - lastMs >= 83) {
+    lastMs = millis();
+    display.clearDisplay();
+    display.drawBitmap(0, 0, frames[frameIdx], 128, 64, SSD1306_WHITE);
+    display.display();
+    frameIdx = (frameIdx + 1) % numFrames;
+  }
+}
+ */

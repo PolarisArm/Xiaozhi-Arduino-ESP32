@@ -1,0 +1,69 @@
+
+
+
+switch(state){
+    state IDLE:
+        if(reading == LOW){
+            debounceTimer = currentTime;
+            state = DEBOUNCE_PRESSED;
+        }
+        break;
+    state DEBOUNCE_PRESSED:
+        if(reading == HIGH){
+            state = IDLE;
+        }
+
+        if(currentTime - debounceTimer >= DEBOUNCE_TIME){
+            stableButtonState = LOW;
+            pressStartTimer = currentTime;
+            longPressDetected = false;
+            state = PRESSED;
+        }
+        break;
+    state PRESSED:
+
+        if(!longPressDetected && currentTime - pressStartTimer >= LONG_PRESS_TIME){
+            longPressDetected = true;
+            firstClick = false;
+            Serial.println("LONG_PRESS");
+        }
+
+        if(reading == HIGH){
+            debounceTimer = currentTime;
+            state = DEBOUNCE_PRESSED;
+        }
+        break;
+    state DEBOUNCE_RELEASED;
+
+        if(reading == LOW){
+            state = PRESSED;
+        }else if(currentTime - debounceTimer >= DEBOUNCE_TIME){
+            stableButtonState = HIGH;
+
+            if(!longPressDetected){
+                if(!firstClick){
+                    firstClick = true;
+                    clickTimer = currentTime;
+                    state = WAIT_FOR_SECOND_CLICK;
+                }else{
+                    firstClick = false;
+                    Serial.println("DOUBLE CLICK);
+                    state = IDLE;
+                }
+            }else{
+                state = IDLE;
+            }
+        }
+        break;
+    state WAIT_FOR_SECOND_CLICK:
+        if(reading == LOW){
+            state = PRESSED;
+        }
+
+        if(currentTime - clickTimer >= DOUBLE_CLICK_TIME){
+            firstClick = false;
+            Serial.println("SINGLE CLICK");
+            state = IDLE;
+        }
+        break;
+}

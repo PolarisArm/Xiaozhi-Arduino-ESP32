@@ -1,0 +1,223 @@
+// Desk buddy: animated face on a 0.96" SSD1306 128x64 OLED, driven by one push button.
+// Single click = happy, double = love, triple = wow, long press = sleep / wake.
+// Wiring: button between GPIO10 and GND (internal pull-up), OLED on I2C (SDA 8, SCL 9).
+// PlatformIO lib: olikraus/U8g2
+
+#include <Arduino.h>
+#include <Wire.h>
+#include <U8g2lib.h>
+
+#define SW      10
+#define SDA_PIN 8
+#define SCL_PIN 9
+
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
+
+// ---------- button ----------
+const unsigned long DEBOUNCE_MS = 30;
+const unsigned long GAP_MS      = 300;   // max gap between clicks
+const unsigned long LONG_MS     = 800;
+
+enum Btn { B_NONE, B_SINGLE, B_DOUBLE, B_TRIPLE, B_LONG };
+enum BState { S_IDLE, S_DEBOUNCE_PRESS, S_PRESSED, S_DEBOUNCE_RELEASE, S_WAIT };
+
+BState bState = S_IDLE;
+unsigned long debounceT = 0, pressT = 0, clickT = 0;
+bool longDone = false;
+int clickCount = 0;
+
+Btn readButton() {
+  unsigned long now = millis();
+  bool reading = digitalRead(SW);
+
+  switch (bState) {
+    case S_IDLE:
+      if (reading == LOW) { debounceT = now; bState = S_DEBOUNCE_PRESS; }
+      break;
+
+    case S_DEBOUNCE_PRESS:
+      if (reading == HIGH) {
+        bState = clickCount ? S_WAIT : S_IDLE;   // bounce: keep pending clicks
+      } else if (now - debounceT >= DEBOUNCE_MS) {
+        pressT = now;
+        longDone = false;
+        bState = S_PRESSED;
+      }
+      break;
+
+    case S_PRESSED:
+      if (!longDone && now - pressT >= LONG_MS) {
+        longDone = true;
+        clickCount = 0;
+        return B_LONG;
+      }
+      if (reading == HIGH) { debounceT = now; bState = S_DEBOUNCE_RELEASE; }
+      break;
+
+    case S_DEBOUNCE_RELEASE:
+      if (reading == LOW) {
+        bState = S_PRESSED;
+      } else if (now - debounceT >= DEBOUNCE_MS) {
+        if (longDone) {
+          bState = S_IDLE;
+        } else {
+          clickCount++;
+          clickT = now;
+          bState = S_WAIT;
+        }
+      }
+      break;
+
+    case S_WAIT:
+      if (reading == LOW) {
+        debounceT = now;
+        bState = S_DEBOUNCE_PRESS;
+      } else if (now - clickT >= GAP_MS) {
+        int c = clickCount;
+        clickCount = 0;
+        bState = S_IDLE;
+        return c == 1 ? B_SINGLE : (c == 2 ? B_DOUBLE : B_TRIPLE);
+      }
+      break;
+  }
+  return B_NONE;
+}
+
+// ---------- buddy ----------
+enum Mood { M_IDLE, M_HAPPY, M_LOVE, M_WOW, M_SLEEP };
+Mood mood = M_IDLE;
+
+const unsigned long AUTO_SLEEP_MS = 60000;
+unsigned long moodUntil = 0, lastActivity = 0, lastFrame = 0;
+unsigned long nextBlink = 3000, blinkStart = 0, nextLook = 2000;
+float lookX = 0;
+int targetLookX = 0;
+
+const int CY = 26, CXL = 38, CXR = 90;
+
+void setMood(Mood m, unsigned long ms) {
+  mood = m;
+  moodUntil = millis() + ms;
+}
+
+void drawEye(int cx, int h) {
+  int x = cx - 12 + (int)lookX;
+  int y = CY - h / 2;
+  if (h >= 12)     u8g2.drawRBox(x, y, 24, h, 5);
+  else if (h >= 6) u8g2.drawRBox(x, y, 24, h, 2);
+  else             u8g2.drawBox(x, y, 24, h);
+}
+
+void drawHeart(int cx, int cy, float k) {
+  int r = (int)(5 * k);
+  u8g2.drawDisc(cx - r, cy - r / 2, r);
+  u8g2.drawDisc(cx + r, cy - r / 2, r);
+  u8g2.drawTriangle(cx - 2 * r, cy - r / 2 + 1, cx + 2 * r, cy - r / 2 + 1, cx, cy + 3 * r);
+}
+
+void drawHappyEye(int cx) {
+  for (int d = 0; d < 3; d++) {
+    u8g2.drawLine(cx - 11, CY + 6 + d, cx, CY - 6 + d);
+    u8g2.drawLine(cx, CY - 6 + d, cx + 11, CY + 6 + d);
+  }
+}
+
+void drawFace(unsigned long now) {
+  u8g2.clearBuffer();
+
+  switch (mood) {
+    case M_IDLE: {
+      float s = 1.0;
+      if (now - blinkStart < 160) {
+        float p = (now - blinkStart) / 160.0;
+        s = fabs(1.0 - 2.0 * p);
+        if (s < 0.1) s = 0.1;
+      }
+      int h = (int)(28 * s);
+      drawEye(CXL, h);
+      drawEye(CXR, h);
+      u8g2.drawHLine(58, 52, 12);
+      break;
+    }
+    case M_HAPPY:
+      drawHappyEye(CXL);
+      drawHappyEye(CXR);
+      u8g2.drawCircle(64, 44, 9, U8G2_DRAW_LOWER_LEFT | U8G2_DRAW_LOWER_RIGHT);
+      break;
+
+    case M_LOVE: {
+      float k = 1.0 + 0.15 * sin(now / 120.0);
+      drawHeart(CXL, 22, k);
+      drawHeart(CXR, 22, k);
+      u8g2.drawCircle(64, 44, 9, U8G2_DRAW_LOWER_LEFT | U8G2_DRAW_LOWER_RIGHT);
+      break;
+    }
+    case M_WOW:
+      u8g2.drawCircle(CXL, CY, 13);
+      u8g2.drawCircle(CXR, CY, 13);
+      u8g2.drawDisc(CXL + (int)lookX / 2, CY, 5);
+      u8g2.drawDisc(CXR + (int)lookX / 2, CY, 5);
+      u8g2.drawCircle(64, 53, 5);
+      break;
+
+    case M_SLEEP: {
+      u8g2.drawBox(CXL - 12, CY + 2, 24, 3);
+      u8g2.drawBox(CXR - 12, CY + 2, 24, 3);
+      u8g2.setFont(u8g2_font_6x10_tr);
+      int t = (now / 600) % 3;
+      if (t >= 0) u8g2.drawStr(102, 24, "z");
+      if (t >= 1) u8g2.drawStr(110, 16, "Z");
+      if (t >= 2) u8g2.drawStr(118, 8, "Z");
+      break;
+    }
+  }
+  u8g2.sendBuffer();
+}
+
+void setup() {
+  pinMode(SW, INPUT_PULLUP);
+  Serial.begin(115200);
+  Wire.begin(SDA_PIN, SCL_PIN);
+  u8g2.begin();
+  lastActivity = millis();
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  Btn e = readButton();
+  if (e != B_NONE) {
+    lastActivity = now;
+    if (mood == M_SLEEP) {
+      mood = M_IDLE;                       // any press wakes
+    } else {
+      switch (e) {
+        case B_SINGLE: setMood(M_HAPPY, 2000); break;
+        case B_DOUBLE: setMood(M_LOVE, 3000);  break;
+        case B_TRIPLE: setMood(M_WOW, 2500);   break;
+        case B_LONG:   mood = M_SLEEP;         break;
+        default: break;
+      }
+    }
+  }
+
+  if (mood != M_IDLE && mood != M_SLEEP && now > moodUntil) mood = M_IDLE;
+  if (mood == M_IDLE && now - lastActivity > AUTO_SLEEP_MS) mood = M_SLEEP;
+
+  if (now - lastFrame >= 33) {             // ~30 fps
+    lastFrame = now;
+
+    if (now >= nextBlink) {
+      blinkStart = now;
+      nextBlink = now + random(2000, 5000);
+    }
+    if (now >= nextLook) {
+      static const int spots[3] = {-6, 0, 6};
+      targetLookX = spots[random(0, 3)];
+      nextLook = now + random(1500, 4000);
+    }
+    lookX += (targetLookX - lookX) * 0.2;
+
+    drawFace(now);
+  }
+}
