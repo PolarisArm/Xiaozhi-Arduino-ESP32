@@ -4,20 +4,13 @@
 #include <math.h>
 #include "../App.h"
 #include "../Net.h"
+#include "../net/TimeSync.h"
 
-// Time from NTP. The WiFi connection belongs to Xiaozhi (credentials are saved on the device,
-// not in the source); this app only waits for the network, then starts NTP with TZ_POSIX from
-// config/app_config.h.
+// Shows the time kept by net/TimeSync.h (NTP, time zone TZ_POSIX from app/app_config.h). This app does not use
+// Xiaozhi: it only waits until TimeSync says the clock is set.
 // single click = switch face (analog + digital / big digital), double click = 12h / 24h.
 class ClockApp : public App {
  public:
-  void update(unsigned long) override {
-    if (!_ntpStarted && networkUp()) {
-      configTzTime(TZ_POSIX, NTP_SERVER);   // also sets the time zone; Xiaozhi may already have set the time
-      _ntpStarted = true;
-    }
-  }
-
   void onButton(Btn e) override {
     if (e == B_SINGLE)      _style = (_style + 1) % 2;
     else if (e == B_DOUBLE) _use24h = !_use24h;
@@ -26,8 +19,7 @@ class ClockApp : public App {
   void draw(U8G2& d, unsigned long now) override {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
-    if (tv.tv_sec < 1600000000) { drawWaiting(d, now); return; }
-    if (!_ntpStarted && networkUp()) { configTzTime(TZ_POSIX, NTP_SERVER); _ntpStarted = true; }
+    if (!timeSync.synced()) { drawWaiting(d, now); return; }
 
     struct tm t;
     time_t sec = tv.tv_sec;
@@ -39,7 +31,7 @@ class ClockApp : public App {
   }
 
  private:
-  bool _use24h = true, _ntpStarted = false;
+  bool _use24h = true;
   int _style = 0;
 
   static constexpr float PI_F = 3.14159265f;

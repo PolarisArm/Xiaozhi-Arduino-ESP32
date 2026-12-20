@@ -11,7 +11,7 @@ class XiaozhiNetworkInterface {
 public:
     virtual ~XiaozhiNetworkInterface() = default;
 
-    // 连接创建接口（纯虚函数，由子类实现）
+    // Connection factory interface (pure virtual, implemented by subclasses)
     virtual Http* CreateHttp(int connect_id) = 0;
     virtual Tcp* CreateTcp(int connect_id) = 0;
     virtual Tcp* CreateSsl(int connect_id) = 0;

@@ -32,6 +32,8 @@ public:
     virtual void SetEmotion(const char* emotion);
     virtual void SetChatMessage(const char* role, const char* content);
     virtual void ClearChatMessages();
+    // Xiaozhi activation: code pending (activated=false, code set) or finished (activated=true). Default: ignored.
+    virtual void SetActivationInfo(bool activated, const char* code, const char* message) {}
     virtual void SetTheme(Theme* theme);
     virtual Theme* GetTheme() { return current_theme_; }
     virtual void UpdateStatusBar(bool update_all = false);

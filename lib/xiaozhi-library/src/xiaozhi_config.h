@@ -2,60 +2,37 @@
 #define XIAOZHI_CONFIG_H
 
 /**
- * Xiaozhi Arduino Library Configuration
- * 
- * 用户可以在自己的项目中创建 xiaozhi_user_config.h 来覆盖这些默认值。
- * 也可以直接修改此文件。
+ * Xiaozhi library settings. Every value below can be changed before this file is read:
+ * in the project's include/hardware/xiaozhi_board.h, or with -D flags in platformio.ini.
  */
 
-// 尝试包含用户自定义配置
-#if __has_include("xiaozhi_user_config.h")
-#include "xiaozhi_user_config.h"
+// The board type string comes from the selected board (include/hardware/xiaozhi_board.h)
+#if __has_include("hardware/xiaozhi_board.h")
+#include "hardware/xiaozhi_board.h"
 #endif
 
-// ============================================================
-// 板型配置 - 通过 XIAOZHI_BOARD_ID 选择
-// ============================================================
-// 在 xiaozhi_user_config.h 中设置，例如:
-//   #include "boards/board_ids.h"
-//   #define XIAOZHI_BOARD_ID BOARD_ID_ESP_BOX_3
-//
-// 或在 PlatformIO build_flags 中设置:
-//   -DXIAOZHI_BOARD_ID=BOARD_ID_ESP_BOX_3
-//
-#include "boards/board_ids.h"
-
-// Board type string (用于运行时显示/上报)
+// Board type reported to the Xiaozhi server (console, user agent). Fallback if the board did not set one.
 #ifndef XIAOZHI_BOARD_TYPE
 #define XIAOZHI_BOARD_TYPE "bread-compact-wifi"
 #endif
 
-// ============================================================
-// 语言配置
-// ============================================================
-#ifndef XIAOZHI_LANGUAGE
-#define XIAOZHI_LANGUAGE "en-US"
-#endif
-
-// ============================================================
-// OTA 配置
-// ============================================================
+// Server that is asked for the version / activation / WebSocket address at every boot
 #ifndef XIAOZHI_OTA_VERSION_URL
 #define XIAOZHI_OTA_VERSION_URL "https://api.tenclass.net/xiaozhi/ota/"
 #endif
 
-// ============================================================
-// 音频处理配置
-// ============================================================
+// 0 (default): the Xiaozhi server is NEVER allowed to replace this firmware with its own build.
+// 1: original behavior (downloads and installs whatever firmware the server offers).
+#ifndef XIAOZHI_ALLOW_FIRMWARE_OTA
+#define XIAOZHI_ALLOW_FIRMWARE_OTA 0
+#endif
 
-// Wake word / AFE need the esp-sr component (esp_afe_sr_models.h, model_path.h...), which the Arduino core
-// does not ship. This project talks by button, so they are compiled out.
+// Wake word and the audio front end (AEC / noise suppression / VAD) need the esp-sr component, which the
+// Arduino core does not ship. This project starts a conversation with the button, so they are compiled out.
 #ifndef XIAOZHI_USE_WAKE_WORD
 #define XIAOZHI_USE_WAKE_WORD 0
 #endif
 
-// 启用音频前端处理 (AFE - AEC/NS/VAD)
-// 需要 ESP32-S3 或 ESP32-P4
 #ifndef XIAOZHI_USE_AUDIO_PROCESSOR
 #if XIAOZHI_USE_WAKE_WORD && (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4))
 #define XIAOZHI_USE_AUDIO_PROCESSOR 1
@@ -64,70 +41,31 @@
 #endif
 #endif
 
-// AEC 模式: 0=关闭, 1=设备端, 2=服务器端
+// Echo cancellation: 0 = off, 1 = on the device, 2 = on the server
 #ifndef XIAOZHI_AEC_MODE
 #define XIAOZHI_AEC_MODE 0
 #endif
 
-// ============================================================
-// Display: this project has no LVGL. The OLED is drawn by the sketch with U8g2
-// (see display/desk_display.h and src/apps/AssistantApp.h).
-// ============================================================
-
-// ============================================================
-// Firmware OTA
-// ============================================================
-// 0 (default): the Xiaozhi server is NEVER allowed to replace this firmware with its own build.
-// 1: original behavior (downloads and installs whatever firmware the server offers).
-#ifndef XIAOZHI_ALLOW_FIRMWARE_OTA
-#define XIAOZHI_ALLOW_FIRMWARE_OTA 0
-#endif
-
-// ============================================================
-// 网络配置
-// ============================================================
-
-// 使用 WiFi (默认)
-#ifndef XIAOZHI_USE_WIFI
-#define XIAOZHI_USE_WIFI 1
-#endif
-
-// 使用 4G 模块 (ML307)
-#ifndef XIAOZHI_USE_ML307
-#define XIAOZHI_USE_ML307 0
-#endif
-
-// 使用 BluFi 配网
-#ifndef XIAOZHI_USE_BLUFI
-#define XIAOZHI_USE_BLUFI 0
-#endif
-
-// ============================================================
-// 调试配置
-// ============================================================
-
-// 启用音频调试
+// Send the raw microphone audio to a server for debugging (needs a server address in audio_debugger.cc)
 #ifndef XIAOZHI_AUDIO_DEBUG
 #define XIAOZHI_AUDIO_DEBUG 0
 #endif
 
-// 日志级别: 0=None, 1=Error, 2=Warn, 3=Info, 4=Debug, 5=Verbose
+// Log level: 0 = none, 1 = error, 2 = warn, 3 = info, 4 = debug, 5 = verbose
 #ifndef XIAOZHI_LOG_LEVEL
 #define XIAOZHI_LOG_LEVEL 3
 #endif
 
-// ============================================================
-// 将配置映射为原始 CONFIG_* 宏 (兼容原始代码)
-// ============================================================
-
-// 音频处理器
+// ------------------------------------------------------------------------------------------
+// The library code was written for ESP-IDF and tests the Kconfig names (CONFIG_*). These map the
+// settings above onto them.
+// ------------------------------------------------------------------------------------------
 #if XIAOZHI_USE_AUDIO_PROCESSOR
 #ifndef CONFIG_USE_AUDIO_PROCESSOR
 #define CONFIG_USE_AUDIO_PROCESSOR 1
 #endif
 #endif
 
-// AEC 模式映射
 #if XIAOZHI_AEC_MODE == 1
 #ifndef CONFIG_USE_DEVICE_AEC
 #define CONFIG_USE_DEVICE_AEC 1
@@ -138,14 +76,6 @@
 #endif
 #endif
 
-// BluFi
-#if XIAOZHI_USE_BLUFI
-#ifndef CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING
-#define CONFIG_USE_ESP_BLUFI_WIFI_PROVISIONING 1
-#endif
-#endif
-
-// Board type/name for compatibility
 #ifndef BOARD_TYPE
 #define BOARD_TYPE XIAOZHI_BOARD_TYPE
 #endif

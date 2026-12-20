@@ -6,14 +6,14 @@
 #include "sound_data.h"
 
 #ifndef en_us
-    #define en_us  // 默认语言
+    #define en_us  // default language
 #endif
 
 namespace Lang {
-    // 语言元数据
+    // Language metadata
     constexpr const char* CODE = "en-US";
 
-    // 字符串资源 (en-US as fallback for missing keys)
+    // String resources (en-US as fallback for missing keys)
     namespace Strings {
         constexpr const char* ACCESS_VIA_BROWSER = " Config URL: ";
         constexpr const char* ACTIVATION = "Activation";
@@ -69,7 +69,7 @@ namespace Lang {
         constexpr const char* WIFI_CONFIG_MODE = "Wi-Fi Configuration Mode";
     }
 
-    // 音效资源 (使用 PROGMEM 数组，通过 sound_data.h)
+    // Sound resources (PROGMEM arrays from sound_data.h)
     namespace Sounds {
         static const auto& OGG_0 = SoundData::OGG_0;
         static const auto& OGG_1 = SoundData::OGG_1;

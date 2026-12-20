@@ -72,7 +72,7 @@ bool WebSocket::Connect(const char* uri) {
     size_t pos = 0;
     size_t next_pos = 0;
 
-    // 解析协议
+    // Parse the protocol
     next_pos = uri_str.find("://");
     if (next_pos == std::string::npos) {
         ESP_LOGE(TAG, "Invalid URI format");
@@ -81,7 +81,7 @@ bool WebSocket::Connect(const char* uri) {
     protocol = uri_str.substr(0, next_pos);
     pos = next_pos + 3;
 
-    // 解析主机
+    // Parse the host
     next_pos = uri_str.find(':', pos);
     if (next_pos == std::string::npos) {
         next_pos = uri_str.find('/', pos);
@@ -97,7 +97,7 @@ bool WebSocket::Connect(const char* uri) {
         host = uri_str.substr(pos, next_pos - pos);
         pos = next_pos + 1;
         
-        // 解析端口
+        // Parse the port
         next_pos = uri_str.find('/', pos);
         if (next_pos == std::string::npos) {
             port = uri_str.substr(pos);
@@ -110,12 +110,12 @@ bool WebSocket::Connect(const char* uri) {
 
     ESP_LOGD(TAG, "Connecting to %s://%s:%s%s", protocol.c_str(), host.c_str(), port.c_str(), path.c_str());
 
-    // 设置 WebSocket 特定的头部
+    // Set the WebSocket headers
     SetHeader("Upgrade", "websocket");
     SetHeader("Connection", "Upgrade");
     SetHeader("Sec-WebSocket-Version", "13");
     
-    // 生成随机的 Sec-WebSocket-Key
+    // Generate a random Sec-WebSocket-Key
     char key[25];
     for (int i = 0; i < 16; ++i) {
         key[i] = rand() % 256;
@@ -130,13 +130,13 @@ bool WebSocket::Connect(const char* uri) {
     }
 
     connected_ = false;
-    // 使用 tcp 建立连接
+    // Open the connection with tcp
     if (!tcp_->Connect(host, std::stoi(port))) {
         ESP_LOGE(TAG, "Failed to connect to server");
         last_error_ = -1; return false;
     }
 
-    // 发送 WebSocket 握手请求
+    // Send the WebSocket handshake request
     std::string request = "GET " + path + " HTTP/1.1\r\n";
     if (headers_.find("Host") == headers_.end()) {
         request += "Host: " + host + "\r\n";
@@ -151,15 +151,15 @@ bool WebSocket::Connect(const char* uri) {
         last_error_ = -1; return false;
     }
 
-    // 清除事件位
+    // Clear the event bits
     xEventGroupClearBits(handshake_event_group_, HANDSHAKE_SUCCESS_BIT | HANDSHAKE_FAILED_BIT);
     
-    // 设置数据接收回调来处理握手和后续的WebSocket帧
+    // Set the receive callback that handles the handshake and the WebSocket frames after it
     tcp_->OnStream([this](const std::string& data) {
         this->OnTcpData(data);
     });
 
-    // 设置断开连接回调
+    // Set the disconnect callback
     tcp_->OnDisconnected([this]() {
         if (connected_) {
             connected_ = false;
@@ -169,13 +169,13 @@ bool WebSocket::Connect(const char* uri) {
         }
     });
 
-    // 等待握手完成，超时时间10秒
+    // Wait for the handshake to finish, 10 second timeout
     EventBits_t bits = xEventGroupWaitBits(
         handshake_event_group_,
         HANDSHAKE_SUCCESS_BIT | HANDSHAKE_FAILED_BIT,
-        pdFALSE,  // 不清除事件位
-        pdFALSE,  // 等待任意一个事件位
-        pdMS_TO_TICKS(10000)  // 10秒超时
+        pdFALSE,  // do not clear the event bits
+        pdFALSE,  // wait for any event bit
+        pdMS_TO_TICKS(10000)  // 10 second timeout
     );
 
     if (bits & HANDSHAKE_SUCCESS_BIT) {
@@ -208,44 +208,44 @@ bool WebSocket::Send(const void* data, size_t len, bool binary, bool fin) {
     }
 
     std::string frame;
-    frame.reserve(len + 8);  // 最大可能的帧大小（2字节帧头 + 2字节长度 + 4字节mask）
+    frame.reserve(len + 8);  // largest possible frame (2 byte header + 2 byte length + 4 byte mask)
 
-    // 第一个字节：FIN 位 + 操作码
+    // First byte: FIN bit + opcode
     uint8_t first_byte = (fin ? 0x80 : 0x00);
     if (binary) {
-        first_byte |= 0x02;  // 二进制帧
+        first_byte |= 0x02;  // binary frame
     } else if (!continuation_) {
-        first_byte |= 0x01;  // 文本帧
-    } // 否则，操作码为0（延续帧）
+        first_byte |= 0x01;  // text frame
+    } // otherwise the opcode is 0 (continuation frame)
 
     frame.push_back(static_cast<char>(first_byte));
 
-    // 第二个字节：MASK 位 + 有效载荷长度
+    // Second byte: MASK bit + payload length
     if (len < 126) {
-        frame.push_back(static_cast<char>(0x80 | len));  // 设置MASK位
+        frame.push_back(static_cast<char>(0x80 | len));  // set the MASK bit
     } else {
-        frame.push_back(static_cast<char>(0x80 | 126));  // 设置MASK位
+        frame.push_back(static_cast<char>(0x80 | 126));  // set the MASK bit
         frame.push_back(static_cast<char>((len >> 8) & 0xFF));
         frame.push_back(static_cast<char>(len & 0xFF));
     }
 
-    // 生成随机的4字节mask
+    // Generate a random 4 byte mask
     uint8_t mask[4];
     for (int i = 0; i < 4; ++i) {
         mask[i] = rand() & 0xFF;
     }
     frame.append(reinterpret_cast<const char*>(mask), 4);
 
-    // 添加并mask处理有效载荷
+    // Add the payload, masked
     const uint8_t* payload = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < len; ++i) {
         frame.push_back(static_cast<char>(payload[i] ^ mask[i % 4]));
     }
 
-    // 更新continuation_状态
+    // Update the continuation_ state
     continuation_ = !fin;
 
-    // 发送帧
+    // Send the frame
     return tcp_->Send(frame) >= 0;
 }
 
@@ -276,11 +276,11 @@ void WebSocket::OnError(std::function<void(int)> callback) {
 }
 
 void WebSocket::OnTcpData(const std::string& data) {
-    // 将新数据追加到接收缓冲区
+    // Append the new data to the receive buffer
     receive_buffer_ += data;
     
     if (!handshake_completed_) {
-        // 检查握手响应
+        // Check the handshake response
         size_t pos = receive_buffer_.find("\r\n\r\n");
         if (pos != std::string::npos) {
             std::string handshake_response = receive_buffer_.substr(0, pos + 4);
@@ -288,21 +288,21 @@ void WebSocket::OnTcpData(const std::string& data) {
             
             if (handshake_response.find("HTTP/1.1 101") != std::string::npos) {
                 handshake_completed_ = true;
-                // 设置握手成功事件
+                // Set the handshake success event
                 xEventGroupSetBits(handshake_event_group_, HANDSHAKE_SUCCESS_BIT);
             } else {
                 ESP_LOGE(TAG, "WebSocket handshake failed");
-                // 设置握手失败事件
+                // Set the handshake failed event
                 xEventGroupSetBits(handshake_event_group_, HANDSHAKE_FAILED_BIT);
                 return;
             }
         } else {
-            // 握手响应未完整接收
+            // The handshake response is not complete yet
             return;
         }
     }
     
-    // 处理WebSocket帧
+    // Handle the WebSocket frames
     static std::vector<char> current_message;
     static bool is_fragmented = false;
     static bool is_binary = false;
@@ -312,7 +312,7 @@ void WebSocket::OnTcpData(const std::string& data) {
     size_t buffer_size = receive_buffer_.size();
     
     while (buffer_offset < buffer_size) {
-        if (buffer_size - buffer_offset < 2) break; // 需要更多数据
+        if (buffer_size - buffer_offset < 2) break; // need more data
 
         uint8_t opcode = buffer[buffer_offset] & 0x0F;
         bool fin = (buffer[buffer_offset] & 0x80) != 0;
@@ -321,11 +321,11 @@ void WebSocket::OnTcpData(const std::string& data) {
 
         size_t header_length = 2;
         if (payload_length == 126) {
-            if (buffer_size - buffer_offset < 4) break; // 需要更多数据
+            if (buffer_size - buffer_offset < 4) break; // need more data
             payload_length = (buffer[buffer_offset + 2] << 8) | buffer[buffer_offset + 3];
             header_length += 2;
         } else if (payload_length == 127) {
-            if (buffer_size - buffer_offset < 10) break; // 需要更多数据
+            if (buffer_size - buffer_offset < 10) break; // need more data
             payload_length = 0;
             for (int i = 0; i < 8; ++i) {
                 payload_length = (payload_length << 8) | buffer[buffer_offset + 2 + i];
@@ -335,14 +335,14 @@ void WebSocket::OnTcpData(const std::string& data) {
 
         uint8_t mask_key[4] = {0};
         if (mask) {
-            if (buffer_size - buffer_offset < header_length + 4) break; // 需要更多数据
+            if (buffer_size - buffer_offset < header_length + 4) break; // need more data
             memcpy(mask_key, buffer + buffer_offset + header_length, 4);
             header_length += 4;
         }
 
-        if (buffer_size - buffer_offset < header_length + payload_length) break; // 需要更多数据
+        if (buffer_size - buffer_offset < header_length + payload_length) break; // need more data
 
-        // 解码有效载荷
+        // Decode the payload
         std::vector<char> payload(payload_length);
         memcpy(payload.data(), buffer + buffer_offset + header_length, payload_length);
         if (mask) {
@@ -351,11 +351,11 @@ void WebSocket::OnTcpData(const std::string& data) {
             }
         }
 
-        // 处理帧
+        // Handle the frame
         switch (opcode) {
-            case 0x0: // 延续帧
-            case 0x1: // 文本帧
-            case 0x2: // 二进制帧
+            case 0x0: // continuation frame
+            case 0x1: // text frame
+            case 0x2: // binary frame
                 if (opcode != 0x0 && is_fragmented) {
                     ESP_LOGE(TAG, "Received new message frame while still fragmenting");
                     break;
@@ -374,18 +374,18 @@ void WebSocket::OnTcpData(const std::string& data) {
                     is_fragmented = false;
                 }
                 break;
-            case 0x8: // 关闭帧
+            case 0x8: // close frame
                 connected_ = false;
                 if (on_disconnected_) {
                     on_disconnected_();
                 }
                 break;
             case 0x9: // Ping
-                // 发送 Pong
+                // Send a Pong
                 SendControlFrame(0xA, payload.data(), payload_length);
                 break;
             case 0xA: // Pong
-                // 可以在这里处理 Pong
+                // Pong could be handled here
                 break;
             default:
                 ESP_LOGE(TAG, "Unknown opcode: %d", opcode);
@@ -395,7 +395,7 @@ void WebSocket::OnTcpData(const std::string& data) {
         buffer_offset += header_length + payload_length;
     }
 
-    // 保留未处理的数据
+    // Keep the data not handled yet
     if (buffer_offset > 0) {
         receive_buffer_ = receive_buffer_.substr(buffer_offset);
     }
@@ -405,32 +405,32 @@ void WebSocket::OnTcpData(const std::string& data) {
 
 bool WebSocket::SendControlFrame(uint8_t opcode, const void* data, size_t len) {
     if (len > 125) {
-        ESP_LOGE(TAG, "控制帧有效载荷过大");
+        ESP_LOGE(TAG, "Control frame payload too large");
         return false;
     }
 
     std::string frame;
-    frame.reserve(len + 6);  // 帧头 + 掩码 + 有效载荷
+    frame.reserve(len + 6);  // header + mask + payload
 
-    // 第一个字节：FIN 位 + 操作码
+    // First byte: FIN bit + opcode
     frame.push_back(static_cast<char>(0x80 | opcode));
 
-    // 第二个字节：MASK 位 + 有效载荷长度
+    // Second byte: MASK bit + payload length
     frame.push_back(static_cast<char>(0x80 | len));
 
-    // 生成随机的4字节掩码
+    // Generate a random 4 byte mask
     uint8_t mask[4];
     for (int i = 0; i < 4; ++i) {
         mask[i] = rand() & 0xFF;
     }
     frame.append(reinterpret_cast<const char*>(mask), 4);
 
-    // 添加并掩码处理有效载荷
+    // Add the payload, masked
     const uint8_t* payload = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < len; ++i) {
         frame.push_back(static_cast<char>(payload[i] ^ mask[i % 4]));
     }
 
-    // 发送帧
+    // Send the frame
     return tcp_->Send(frame) >= 0;
 }

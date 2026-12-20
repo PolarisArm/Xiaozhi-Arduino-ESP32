@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-为 Arduino Xiaozhi 库生成语言配置头文件
-替代原始的 gen_lang.py (原始版本使用 IDF EMBED_FILES 链接器符号)
-Arduino 版本使用 PROGMEM C 数组
+Generate the language config header for the Arduino Xiaozhi library
+Replaces the original gen_lang.py (which used IDF EMBED_FILES linker symbols)
+The Arduino version uses PROGMEM C arrays
 
 Usage:
-    python generate_lang_config.py --language zh-CN --output src/assets/lang_config.h
+    python generate_lang_config.py --language en-US --output src/assets/lang_config.h
 """
 
 import argparse
@@ -22,19 +22,19 @@ HEADER_TEMPLATE = """// Auto-generated language config for Arduino Xiaozhi Libra
 #include "sound_data.h"
 
 #ifndef {lang_code_for_font}
-    #define {lang_code_for_font}  // 默认语言
+    #define {lang_code_for_font}  // default language
 #endif
 
 namespace Lang {{
-    // 语言元数据
+    // Language metadata
     constexpr const char* CODE = "{lang_code}";
 
-    // 字符串资源 (en-US as fallback for missing keys)
+    // String resources (en-US as fallback for missing keys)
     namespace Strings {{
 {strings}
     }}
 
-    // 音效资源 (使用 PROGMEM 数组，通过 sound_data.h)
+    // Sound resources (PROGMEM arrays from sound_data.h)
     namespace Sounds {{
 {sounds}
     }}
@@ -43,7 +43,7 @@ namespace Lang {{
 
 
 def load_language_file(filepath):
-    """加载语言 JSON 文件"""
+    """Load a language JSON file"""
     try:
         with open(filepath, 'r', encoding='utf-8') as f:
             return json.load(f)
@@ -53,7 +53,7 @@ def load_language_file(filepath):
 
 
 def sanitize_sound_name(filename):
-    """将文件名转换为有效的 C 标识符"""
+    """Turn a file name into a valid C identifier"""
     name = os.path.splitext(filename)[0]
     name = name.replace('-', '_').replace('.', '_').replace(' ', '_')
     return f"OGG_{name.upper()}"
@@ -61,12 +61,12 @@ def sanitize_sound_name(filename):
 
 def main():
     parser = argparse.ArgumentParser(description='Generate Arduino lang_config.h')
-    parser.add_argument('--language', default='zh-CN', help='Language code')
+    parser.add_argument('--language', default='en-US', help='Language code')
     parser.add_argument('--assets-dir', default=None, help='Assets directory path')
     parser.add_argument('--output', required=True, help='Output header file path')
     args = parser.parse_args()
 
-    # 确定资源目录
+    # Find the assets directory
     if args.assets_dir:
         assets_dir = args.assets_dir
     else:
@@ -77,51 +77,51 @@ def main():
     en_us_dir = os.path.join(assets_dir, 'locales', 'en-US')
     common_dir = os.path.join(assets_dir, 'common')
 
-    # 加载语言文件
+    # Load the language files
     lang_data = load_language_file(os.path.join(lang_dir, 'language.json'))
     base_data = load_language_file(os.path.join(en_us_dir, 'language.json'))
 
-    # 合并字符串 (当前语言优先，en-US 作为后备)
+    # Merge the strings (the chosen language wins, en-US is the fallback)
     merged_strings = {}
     merged_strings.update(base_data.get('strings', {}))
     merged_strings.update(lang_data.get('strings', {}))
 
-    # 生成字符串常量
+    # Write the string constants
     string_lines = []
     for key in sorted(merged_strings.keys()):
         value = merged_strings[key]
-        # 转义特殊字符
+        # Escape special characters
         escaped = value.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
         string_lines.append(f'        constexpr const char* {key} = "{escaped}";')
 
-    # 收集音频文件
+    # Collect the sound files
     sounds = set()
-    # 语言特定音频
+    # Language-specific sounds
     if os.path.exists(lang_dir):
         for f in os.listdir(lang_dir):
             if f.endswith('.ogg'):
                 sounds.add(f)
-    # en-US 后备
+    # en-US fallback
     if os.path.exists(en_us_dir):
         for f in os.listdir(en_us_dir):
             if f.endswith('.ogg'):
                 sounds.add(f)
-    # 通用音频
+    # Common sounds
     if os.path.exists(common_dir):
         for f in os.listdir(common_dir):
             if f.endswith('.ogg'):
                 sounds.add(f)
 
-    # 生成音效引用 (使用 SoundData 命名空间)
+    # Write the sound references (SoundData namespace)
     sound_lines = []
     for filename in sorted(sounds):
         var_name = sanitize_sound_name(filename)
         sound_lines.append(f'        static const auto& {var_name} = SoundData::{var_name};')
 
-    # 语言代码转换为宏名
+    # Language code to macro name
     lang_code_for_font = args.language.lower().replace('-', '_')
 
-    # 生成头文件
+    # Write the header file
     header = HEADER_TEMPLATE.format(
         lang_code=args.language,
         lang_code_for_font=lang_code_for_font,

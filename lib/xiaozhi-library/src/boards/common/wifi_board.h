@@ -28,6 +28,10 @@ public:
     // Call before Board::GetInstance() is created (Xiaozhi.setWifi does). Empty ssid = use saved credentials.
     static void SetCredentials(const char* ssid, const char* password);
 
+    // true = the sketch's WifiManager owns the connection (credentials, retries, setup page). This board then
+    // only reports Connected / Disconnected to Xiaozhi and never calls WiFi.begin() itself.
+    static void SetExternalManager(bool on);
+
     virtual std::string GetBoardType() override;
     virtual void StartNetwork() override;                 // returns immediately; events arrive through the callback
     virtual XiaozhiNetworkInterface* GetNetwork() override;

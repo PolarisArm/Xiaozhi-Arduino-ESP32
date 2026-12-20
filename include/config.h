@@ -1,10 +1,10 @@
 #pragma once
-// One include for every setting of the project. The settings live in:
-//   boards/<board>/pins.h   hardware of the selected board (pins, display size, audio rates)   <- per board
-//   config/features.h       feature switches
-//   config/tuning.h         timing and feel (button, motion, tilt, menu, frame rate)
-//   config/app_config.h     time zone / NTP (Wi-Fi credentials are NOT here, they are saved on the device)
-#include "boards/board_select.h"
-#include "config/features.h"
-#include "config/tuning.h"
-#include "config/app_config.h"
+// THE configuration file of the project. Everything is in two folders:
+//
+//   include/hardware/   what the BOARD is:  <board>/pins.h (pins, display size, audio rates), board_select.h,
+//                       xiaozhi_board.h (board id for Xiaozhi), _template/ for a new board
+//   include/app/        what the FIRMWARE does on any board: app_config.h (features, timing, time zone, Wi-Fi setup)
+//
+// Code includes only this file: #include "config.h"
+#include "hardware/board_select.h"
+#include "app/app_config.h"

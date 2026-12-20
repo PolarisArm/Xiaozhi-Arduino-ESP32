@@ -42,12 +42,12 @@ public:
     std::string ReadAll() override;
 
 private:
-    // 数据块结构，用于队列缓冲
+    // Data chunk structure for the queue buffer
     struct DataChunk {
         std::string data;
-        size_t offset = 0;  // 当前读取偏移
+        size_t offset = 0;  // current read offset
         
-        // 使用移动构造函数避免拷贝
+        // Use the move constructor to avoid a copy
         DataChunk(std::string&& d) : data(std::move(d)), offset(0) {}
         DataChunk(const std::string& d) : data(d), offset(0) {}
         
@@ -76,7 +76,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     
-    // 用于读取操作的专门锁和缓冲区队列
+    // Lock and buffer queue used for reading
     std::mutex read_mutex_;
     std::deque<DataChunk> body_chunks_;
     std::condition_variable write_cv_;
@@ -95,17 +95,17 @@ private:
     std::optional<std::string> content_ = std::nullopt;
     std::map<std::string, std::string> response_headers_;
     
-    // 移除原来的 body_ 变量，现在使用 body_chunks_ 队列
+    // The old body_ variable is gone; the body_chunks_ queue is used now
     size_t body_offset_ = 0;
     size_t content_length_ = 0;
-    size_t total_body_received_ = 0;  // 总共接收的响应体字节数
+    size_t total_body_received_ = 0;  // total response body bytes received
     bool eof_ = false;
     bool connected_ = false;
     bool headers_received_ = false;
     bool request_chunked_ = false;
     bool response_chunked_ = false;
     
-    // HTTP 协议解析状态
+    // HTTP parsing state
     enum class ParseState {
         STATUS_LINE,
         HEADERS,
@@ -119,7 +119,7 @@ private:
     size_t chunk_size_ = 0;
     size_t chunk_received_ = 0;
 
-    // 私有方法
+    // Private methods
     bool ParseUrl(const std::string& url);
     std::string BuildHttpRequest();
     void OnTcpData(const std::string& data);
@@ -134,9 +134,9 @@ private:
     bool HasCompleteLine(const std::string& buffer);
     void SetError();
     
-    // 新增：向读取队列添加数据的方法
+    // Add data to the read queue
     void AddBodyData(const std::string& data);
-    void AddBodyData(std::string&& data);  // 移动版本
+    void AddBodyData(std::string&& data);  // move version
 };
 
 #endif

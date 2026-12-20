@@ -1,0 +1,10 @@
+# OPTIONAL, NOT APPLIED (the build uses ../partitions.csv). Only needed if the firmware ever grows past about 3.5 MB.
+# Corrected otadata position (0xE000), bigger OTA slots, a crash-dump partition and a spare data partition.
+# Needs a full USB flash; OTA cannot move partitions. nvs keeps its offset and size, so saved Wi-Fi stays.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x4000,
+otadata,  data, ota,     0xe000,   0x2000,
+ota_0,    app,  ota_0,   0x20000,  0x600000,
+ota_1,    app,  ota_1,   0x620000, 0x600000,
+coredump, data, coredump,0xC20000, 0x10000,
+storage,  data, spiffs,  0xC30000, 0x3C0000,

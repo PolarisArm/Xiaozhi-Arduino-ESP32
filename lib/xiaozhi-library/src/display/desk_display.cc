@@ -69,6 +69,13 @@ void DeskDisplay::ClearChatMessages() {
     state_.chat_version++;
 }
 
+void DeskDisplay::SetActivationInfo(bool activated, const char* code, const char* message) {
+    DisplayLockGuard lock(this);
+    state_.activated = activated;
+    state_.activation_code = code ? code : "";
+    state_.activation_message = message ? message : "";
+}
+
 void DeskDisplay::SetPowerSaveMode(bool on) {
     ESP_LOGI(TAG, "SetPowerSaveMode: %d (ignored)", on);
 }

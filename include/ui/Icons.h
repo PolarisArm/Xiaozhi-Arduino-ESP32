@@ -1,5 +1,6 @@
 #pragma once
 #include <U8g2lib.h>
+#include <math.h>
 
 // Menu icons. Each draws centered at (cx, cy) inside a size x size box (size ~14..28),
 // using only lines/circles so it scales smoothly. To add one: write a function with this
@@ -66,6 +67,19 @@ inline void iconAssistant(U8G2& d, int cx, int cy, int S) {   // speech bubble w
   d.drawTriangle(x + w / 4, y + h - 2, x + w / 4 + S / 5, y + h - 2, x + w / 4, y + h + S / 5);   // tail
   int r = S / 12 < 1 ? 1 : S / 12;
   for (int i = -1; i <= 1; i++) d.drawDisc(cx + i * (S / 4), y + h / 2, r);
+}
+
+inline void iconSettings(U8G2& d, int cx, int cy, int S) {   // gear
+  int r = S * 3 / 10, t = S / 2;
+  d.drawCircle(cx, cy, r);
+  d.drawCircle(cx, cy, r > 3 ? r / 3 : 1);
+  for (int i = 0; i < 8; i++) {                                   // 8 teeth
+    float a = i * 0.7853982f;
+    int x1 = cx + (int)(cosf(a) * r), y1 = cy + (int)(sinf(a) * r);
+    int x2 = cx + (int)(cosf(a) * t), y2 = cy + (int)(sinf(a) * t);
+    d.drawLine(x1, y1, x2, y2);
+    d.drawLine(x1 + 1, y1, x2 + 1, y2);
+  }
 }
 
 inline void iconGeneric(U8G2& d, int cx, int cy, int S) {   // used when an app has no icon

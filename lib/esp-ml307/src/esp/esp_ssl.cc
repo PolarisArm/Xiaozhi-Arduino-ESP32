@@ -16,7 +16,7 @@ EspSsl::~EspSsl() {
 }
 
 bool EspSsl::Connect(const std::string& host, int port) {
-    // 确保先断开已有连接
+    // Make sure an existing connection is closed first
     if (connected_) {
         Disconnect();
     }
@@ -61,25 +61,25 @@ int EspSsl::Send(const std::string& data) {
     size_t data_size = data.size();
     const char* data_ptr = data.data();
     int retry_count = 0;
-    const int max_retries = 100; // 最大重试次数，避免无限循环
+    const int max_retries = 100; // maximum retries, avoids an endless loop
     
     while (total_sent < data_size && retry_count < max_retries) {
         int ret = esp_tls_conn_write(tls_client_, data_ptr + total_sent, data_size - total_sent);
         
         if (ret > 0) {
             total_sent += ret;
-            retry_count = 0; // 成功发送后重置重试计数
+            retry_count = 0; // reset the retry count after a successful send
             continue;
         }
         
         if (ret == ESP_TLS_ERR_SSL_WANT_WRITE) {
-            // TLS 需要更多时间处理，短暂等待后重试
+            // TLS needs more time, wait a moment and retry
             retry_count++;
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;
         }
         
-        // 其他错误，认为连接失败
+        // Other error: treat the connection as failed
         connected_ = false;
         ESP_LOGE(TAG, "SSL send failed: %d", ret);
         if (disconnect_callback_) {
@@ -101,20 +101,20 @@ void EspSsl::ReceiveTask() {
         data.resize(1500);
         int ret = esp_tls_conn_read(tls_client_, data.data(), data.size());
         if (ret == ESP_TLS_ERR_SSL_WANT_READ) {
-            // 需要更多数据，继续等待
+            // Need more data, keep waiting
             continue;
         }
         
         if (ret < 0) {
             connected_ = false;
             ESP_LOGE(TAG, "SSL receive failed: %d", ret);
-            // 接收失败时调用断连回调
+            // Call the disconnect callback when receiving fails
             if (disconnect_callback_) {
                 disconnect_callback_();
             }
             break;
         } else if (ret == 0) {
-            // 连接正常关闭
+            // Connection closed normally
             connected_ = false;
             break;
         }

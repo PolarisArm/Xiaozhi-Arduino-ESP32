@@ -35,7 +35,7 @@ void HttpClient::SetContent(std::string&& content) {
 }
 
 bool HttpClient::ParseUrl(const std::string& url) {
-    // 解析 URL: protocol://host:port/path
+    // Parse the URL: protocol://host:port/path
     size_t protocol_end = url.find("://");
     if (protocol_end == std::string::npos) {
         ESP_LOGE(TAG, "Invalid URL format: %s", url.c_str());
@@ -49,7 +49,7 @@ bool HttpClient::ParseUrl(const std::string& url) {
     size_t path_start = url.find("/", host_start);
     size_t port_start = url.find(":", host_start);
     
-    // 默认端口
+    // Default port
     if (protocol_ == "https") {
         port_ = 443;
     } else {
@@ -98,22 +98,22 @@ bool HttpClient::ParseUrl(const std::string& url) {
 std::string HttpClient::BuildHttpRequest() {
     std::ostringstream request;
     
-    // 请求行
+    // Request line
     request << method_ << " " << path_ << " HTTP/1.1\r\n";
     
-    // Host 头
+    // Host header
     request << "Host: " << host_;
     if ((protocol_ == "http" && port_ != 80) || (protocol_ == "https" && port_ != 443)) {
         request << ":" << port_;
     }
     request << "\r\n";
     
-    // 用户自定义头部
+    // User-defined headers
     for (const auto& [key, value] : headers_) {
         request << key << ": " << value << "\r\n";
     }
     
-    // 内容相关头部
+    // Content headers
     bool has_content = content_.has_value() && !content_->empty();
     if (has_content) {
         request << "Content-Length: " << content_->size() << "\r\n";
@@ -125,13 +125,13 @@ std::string HttpClient::BuildHttpRequest() {
         }
     }
     
-    // 连接控制
+    // Connection control
     request << "Connection: close\r\n";
     
-    // 结束头部
+    // End of headers
     request << "\r\n";
     
-    // 请求体
+    // Request body
     if (has_content) {
         request << *content_;
     }
@@ -143,7 +143,7 @@ bool HttpClient::Open(const std::string& method, const std::string& url) {
     method_ = method;
     url_ = url;
     
-    // 重置状态
+    // Reset state
     status_code_ = -1;
     response_headers_.clear();
     {
@@ -167,24 +167,24 @@ bool HttpClient::Open(const std::string& method, const std::string& url) {
                          EC801E_HTTP_EVENT_ERROR | 
                          EC801E_HTTP_EVENT_COMPLETE);
     
-    // 解析 URL
+    // Parse the URL
     if (!ParseUrl(url)) {
         return false;
     }
     
-    // 建立 TCP 连接
+    // Open the TCP connection
     if (protocol_ == "https") {
         tcp_.reset(network_->CreateSsl(connect_id_));
     } else {
         tcp_.reset(network_->CreateTcp(connect_id_));
     }
     
-    // 设置 TCP 数据接收回调
+    // Set the TCP data receive callback
     tcp_->OnStream([this](const std::string& data) {
         OnTcpData(data);
     });
     
-    // 设置 TCP 断开连接回调
+    // Set the TCP disconnect callback
     tcp_->OnDisconnected([this]() {
         OnTcpDisconnected();
     });
@@ -195,7 +195,7 @@ bool HttpClient::Open(const std::string& method, const std::string& url) {
     
     connected_ = true;
     
-    // 构建并发送 HTTP 请求
+    // Build and send the HTTP request
     std::string http_request = BuildHttpRequest();
     if (tcp_->Send(http_request) <= 0) {
         ESP_LOGE(TAG, "Send HTTP request failed");
@@ -204,7 +204,7 @@ bool HttpClient::Open(const std::string& method, const std::string& url) {
         return false;
     }
     
-    // 判断是否为 chunked 模式
+    // Check whether chunked mode is used
     request_chunked_ = (method_ == "POST" || method_ == "PUT") && !content_.has_value();
     
     return true;
@@ -226,7 +226,7 @@ void HttpClient::Close() {
 void HttpClient::OnTcpData(const std::string& data) {
     std::lock_guard<std::mutex> lock(mutex_);
     
-    // 检查 body_chunks_ 大小，如果超过8KB则阻塞
+    // Check the size of body_chunks_ and block when it exceeds 8 KB
     {
         std::unique_lock<std::mutex> read_lock(read_mutex_);
         write_cv_.wait(read_lock, [this, &data] {
@@ -247,14 +247,14 @@ void HttpClient::OnTcpDisconnected() {
     std::lock_guard<std::mutex> lock(mutex_);
     connected_ = false;
     eof_ = true;
-    cv_.notify_all();  // 通知所有等待的读取操作
+    cv_.notify_all();  // wake all waiting readers
 }
 
 void HttpClient::ProcessReceivedData() {
     while (!rx_buffer_.empty() && parse_state_ != ParseState::COMPLETE) {
         switch (parse_state_) {
             case ParseState::STATUS_LINE: {
-                if (!HasCompleteLine(rx_buffer_)) return;  // 需要更多数据
+                if (!HasCompleteLine(rx_buffer_)) return;  // need more data
                 
                 std::string line = GetNextLine(rx_buffer_);
                 
@@ -268,14 +268,14 @@ void HttpClient::ProcessReceivedData() {
             }
             
             case ParseState::HEADERS: {
-                if (!HasCompleteLine(rx_buffer_)) return;  // 需要更多数据
+                if (!HasCompleteLine(rx_buffer_)) return;  // need more data
                 
                 std::string line = GetNextLine(rx_buffer_);
                 
-                // 检查是否为空行（头部结束标记）
-                // GetNextLine 已经移除了 \r，所以空行就是 empty()
+                // Check for an empty line (end of headers)
+                // GetNextLine already removed the \r, so an empty line is empty()
                 if (line.empty()) {
-                    // 检查是否为 chunked 编码
+                    // Check for chunked encoding
                     auto it = response_headers_.find("Transfer-Encoding");
                     if (it != response_headers_.end() && 
                         it->second.find("chunked") != std::string::npos) {
@@ -295,7 +295,7 @@ void HttpClient::ProcessReceivedData() {
                             }
                         }
                     }
-                    // 头部结束
+                    // End of headers
                     headers_received_ = true;
                     xEventGroupSetBits(event_group_handle_, EC801E_HTTP_EVENT_HEADERS_RECEIVED);
                 } else {
@@ -317,7 +317,7 @@ void HttpClient::ProcessReceivedData() {
             }
             
             case ParseState::CHUNK_SIZE: {
-                if (!HasCompleteLine(rx_buffer_)) return;  // 需要更多数据
+                if (!HasCompleteLine(rx_buffer_)) return;  // need more data
                 
                 std::string line = GetNextLine(rx_buffer_);
                 
@@ -336,25 +336,25 @@ void HttpClient::ProcessReceivedData() {
                 size_t available = std::min(rx_buffer_.size(), chunk_size_ - chunk_received_);
                 if (available > 0) {
                     std::string chunk_data = rx_buffer_.substr(0, available);
-                    AddBodyData(std::move(chunk_data));  // 使用移动语义，避免拷贝
-                    total_body_received_ += available;  // 累加接收的字节数
+                    AddBodyData(std::move(chunk_data));  // use move semantics to avoid a copy
+                    total_body_received_ += available;  // add up the received bytes
                     rx_buffer_.erase(0, available);
                     chunk_received_ += available;
                     
                     if (chunk_received_ == chunk_size_) {
-                        // 跳过 chunk 后的 CRLF
+                        // Skip the CRLF after the chunk
                         if (rx_buffer_.size() >= 2 && rx_buffer_.substr(0, 2) == "\r\n") {
                             rx_buffer_.erase(0, 2);
                         }
                         parse_state_ = ParseState::CHUNK_SIZE;
                     }
                 }
-                if (available == 0) return;  // 需要更多数据
+                if (available == 0) return;  // need more data
                 break;
             }
             
             case ParseState::CHUNK_TRAILER: {
-                if (!HasCompleteLine(rx_buffer_)) return;  // 需要更多数据
+                if (!HasCompleteLine(rx_buffer_)) return;  // need more data
                 
                 std::string line = GetNextLine(rx_buffer_);
                 
@@ -363,7 +363,7 @@ void HttpClient::ProcessReceivedData() {
                     eof_ = true;
                     xEventGroupSetBits(event_group_handle_, EC801E_HTTP_EVENT_COMPLETE);
                 }
-                // 忽略 trailer 头部
+                // Ignore trailer headers
                 break;
             }
             
@@ -372,7 +372,7 @@ void HttpClient::ProcessReceivedData() {
         }
     }
     
-    // 检查是否完成（非 chunked 模式）
+    // Check whether the body is complete (non-chunked mode)
     if (parse_state_ == ParseState::BODY && !response_chunked_ && 
         content_length_ > 0 && total_body_received_ >= content_length_) {
         parse_state_ = ParseState::COMPLETE;
@@ -392,9 +392,9 @@ bool HttpClient::ParseStatusLine(const std::string& line) {
         return false;
     }
     
-    std::getline(iss, reason);  // 获取剩余部分作为原因短语
+    std::getline(iss, reason);  // take the rest as the reason phrase
     
-    // 安全地解析状态码
+    // Parse the status code safely
     char* endptr;
     long status = strtol(status_str.c_str(), &endptr, 10);
     
@@ -418,7 +418,7 @@ bool HttpClient::ParseHeaderLine(const std::string& line) {
     std::string key = line.substr(0, colon_pos);
     std::string value = line.substr(colon_pos + 1);
     
-    // 去除前后空格
+    // Trim spaces at both ends
     key.erase(0, key.find_first_not_of(" \t"));
     key.erase(key.find_last_not_of(" \t") + 1);
     value.erase(0, value.find_first_not_of(" \t"));
@@ -430,22 +430,22 @@ bool HttpClient::ParseHeaderLine(const std::string& line) {
 }
 
 void HttpClient::ParseChunkedBody(const std::string& data) {
-    // Chunked body 在 ProcessReceivedData 中的状态机中处理
+    // The chunked body is handled by the state machine in ProcessReceivedData
 }
 
 void HttpClient::ParseRegularBody(const std::string& data) {
     if (!data.empty()) {
-        AddBodyData(data);  // 使用新的方法添加数据
-        total_body_received_ += data.size();  // 累加接收的字节数
+        AddBodyData(data);  // add the data with the new method
+        total_body_received_ += data.size();  // add up the received bytes
         rx_buffer_.clear();
     }
 }
 
 size_t HttpClient::ParseChunkSize(const std::string& chunk_size_line) {
-    // 解析 chunk size（十六进制）
+    // Parse the chunk size (hexadecimal)
     std::string size_str = chunk_size_line;
     
-    // 移除 CRLF 和任何扩展
+    // Remove the CRLF and any extensions
     size_t semi_pos = size_str.find(';');
     if (semi_pos != std::string::npos) {
         size_str = size_str.substr(0, semi_pos);
@@ -453,7 +453,7 @@ size_t HttpClient::ParseChunkSize(const std::string& chunk_size_line) {
     
     size_str.erase(size_str.find_last_not_of(" \t\r\n") + 1);
     
-    // 安全地解析十六进制 chunk 大小
+    // Parse the hexadecimal chunk size safely
     char* endptr;
     unsigned long chunk_size = strtoul(size_str.c_str(), &endptr, 16);
     
@@ -468,13 +468,13 @@ size_t HttpClient::ParseChunkSize(const std::string& chunk_size_line) {
 std::string HttpClient::GetNextLine(std::string& buffer) {
     size_t pos = buffer.find('\n');
     if (pos == std::string::npos) {
-        return "";  // 没有完整的行
+        return "";  // no complete line
     }
     
     std::string line = buffer.substr(0, pos);
     buffer.erase(0, pos + 1);
     
-    // 移除 CR
+    // Remove the CR
     if (!line.empty() && line.back() == '\r') {
         line.pop_back();
     }
@@ -494,36 +494,36 @@ void HttpClient::SetError() {
 int HttpClient::Read(char* buffer, size_t buffer_size) {
     std::unique_lock<std::mutex> read_lock(read_mutex_);
     
-    // 如果已经到达文件末尾且没有更多数据，返回0
+    // If the end of the data was reached and there is no more, return 0
     if (eof_ && body_chunks_.empty()) {
         return 0;
     }
     
-    // 如果有数据可读，直接返回
+    // If data can be read, return it
     while (!body_chunks_.empty()) {
         auto& front_chunk = body_chunks_.front();
         size_t bytes_read = front_chunk.read(buffer, buffer_size);
         
         if (bytes_read > 0) {
-            // 如果当前chunk已读完，移除它
+            // If the current chunk was read completely, remove it
             if (front_chunk.empty()) {
                 body_chunks_.pop_front();
             }
-            // 通知等待的写入操作
+            // Wake waiting writers
             write_cv_.notify_one();
             return static_cast<int>(bytes_read);
         }
         
-        // 如果chunk为空，移除它并继续下一个
+        // If the chunk is empty, remove it and go to the next one
         body_chunks_.pop_front();
     }
     
-    // 如果连接已断开且没有数据，返回0
+    // If the connection is closed and there is no data, return 0
     if (!connected_) {
         return 0;
     }
     
-    // 等待数据或连接关闭
+    // Wait for data or for the connection to close
     auto timeout = std::chrono::milliseconds(timeout_ms_);
     bool received = cv_.wait_for(read_lock, timeout, [this] { 
         return !body_chunks_.empty() || eof_ || !connected_; 
@@ -534,26 +534,26 @@ int HttpClient::Read(char* buffer, size_t buffer_size) {
         return -1;
     }
     
-    // 再次检查是否有数据可读
+    // Check again whether data can be read
     while (!body_chunks_.empty()) {
         auto& front_chunk = body_chunks_.front();
         size_t bytes_read = front_chunk.read(buffer, buffer_size);
         
         if (bytes_read > 0) {
-            // 如果当前chunk已读完，移除它
+            // If the current chunk was read completely, remove it
             if (front_chunk.empty()) {
                 body_chunks_.pop_front();
             }
-            // 通知等待的写入操作
+            // Wake waiting writers
             write_cv_.notify_one();
             return static_cast<int>(bytes_read);
         }
         
-        // 如果chunk为空，移除它并继续下一个
+        // If the chunk is empty, remove it and go to the next one
         body_chunks_.pop_front();
     }
     
-    // 连接已关闭或到达EOF，返回0
+    // Connection closed or end of data, return 0
     return 0;
 }
 
@@ -564,12 +564,12 @@ int HttpClient::Write(const char* buffer, size_t buffer_size) {
     }
     
     if (buffer_size == 0) {
-        // 发送结束 chunk
+        // Send the final chunk
         std::string end_chunk = "0\r\n\r\n";
         return tcp_->Send(end_chunk);
     }
     
-    // 发送 chunk
+    // Send a chunk
     std::ostringstream chunk;
     chunk << std::hex << buffer_size << "\r\n";
     chunk.write(buffer, buffer_size);
@@ -581,7 +581,7 @@ int HttpClient::Write(const char* buffer, size_t buffer_size) {
 
 int HttpClient::GetStatusCode() {
     if (!headers_received_) {
-        // 等待头部接收
+        // Wait for the headers
         auto bits = xEventGroupWaitBits(event_group_handle_, 
                                         EC801E_HTTP_EVENT_HEADERS_RECEIVED | EC801E_HTTP_EVENT_ERROR,
                                         pdFALSE, pdFALSE, 
@@ -609,11 +609,11 @@ std::string HttpClient::GetResponseHeader(const std::string& key) const {
 
 size_t HttpClient::GetBodyLength() {
     if (!headers_received_) {
-        GetStatusCode();  // 这会等待头部接收
+        GetStatusCode();  // this waits for the headers
     }
     
     if (response_chunked_) {
-        return 0;  // Chunked 模式下长度未知
+        return 0;  // length unknown in chunked mode
     }
     
     return content_length_;
@@ -623,24 +623,24 @@ void HttpClient::AddBodyData(const std::string& data) {
     if (data.empty()) return;
     
     std::lock_guard<std::mutex> read_lock(read_mutex_);
-    body_chunks_.emplace_back(data);  // 使用构造函数，避免额外的拷贝
-    cv_.notify_one();  // 通知有新数据
-    write_cv_.notify_one();  // 通知写入操作
+    body_chunks_.emplace_back(data);  // use the constructor to avoid an extra copy
+    cv_.notify_one();  // signal new data
+    write_cv_.notify_one();  // signal writers
 }
 
 void HttpClient::AddBodyData(std::string&& data) {
     if (data.empty()) return;
     
     std::lock_guard<std::mutex> read_lock(read_mutex_);
-    body_chunks_.emplace_back(std::move(data));  // 使用移动语义，避免拷贝
-    cv_.notify_one();  // 通知有新数据
-    write_cv_.notify_one();  // 通知写入操作
+    body_chunks_.emplace_back(std::move(data));  // use move semantics to avoid a copy
+    cv_.notify_one();  // signal new data
+    write_cv_.notify_one();  // signal writers
 }
 
 std::string HttpClient::ReadAll() {
     std::unique_lock<std::mutex> lock(mutex_);
     
-    // 等待完成
+    // Wait until done
     auto timeout = std::chrono::milliseconds(timeout_ms_);
     bool completed = cv_.wait_for(lock, timeout, [this] { 
         return eof_; 
@@ -650,7 +650,7 @@ std::string HttpClient::ReadAll() {
         ESP_LOGE(TAG, "Wait for HTTP content receive complete timeout");
     }
     
-    // 收集所有数据
+    // Collect all the data
     std::string result;
     std::lock_guard<std::mutex> read_lock(read_mutex_);
     for (const auto& chunk : body_chunks_) {

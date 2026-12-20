@@ -25,6 +25,9 @@ public:
         std::string notification;    // short popup text (empty when expired)
         uint32_t    chat_version = 0;    // +1 every time the chat text changes (restart scrolling)
         uint32_t    emotion_version = 0; // +1 every time SetEmotion is called
+        bool        activated = false;   // Xiaozhi activation finished (no code to show any more)
+        std::string activation_code;     // verification code while activation is pending, else empty
+        std::string activation_message;  // server text that goes with the code
     };
 
     DeskDisplay(int width, int height);
@@ -43,6 +46,7 @@ public:
     void SetEmotion(const char* emotion) override;
     void SetChatMessage(const char* role, const char* content) override;
     void ClearChatMessages() override;
+    void SetActivationInfo(bool activated, const char* code, const char* message) override;
     void SetPowerSaveMode(bool on) override;
     void UpdateStatusBar(bool update_all = false) override;
 

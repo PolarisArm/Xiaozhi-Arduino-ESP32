@@ -20,11 +20,15 @@ enum Emo {
   E_SQUINT,     // idle action
   E_THINK,      // idle action
   E_YAWN,       // idle action
-  E_WINK        // idle action
+  E_WINK,       // idle action
+  E_COUNT       // not an emotion: how many built-in ones there are. Custom emotions are numbered after it
 };
 
 // small drawings on top of the face
 enum { FX_NONE = 0, FX_TEAR = 1, FX_SWEAT = 2, FX_STARS = 4, FX_ZZZ = 8, FX_ANGER = 16, FX_HEARTS = 32, FX_SPARKLE = 64 };
+
+class U8G2;
+typedef void (*MiniFaceFn)(U8G2& d, int cx, int cy);   // small drawing in the chat header: a 20 x 9 px box around cx, cy
 
 struct Preset {
   Look look;                     // how the face looks
@@ -34,9 +38,11 @@ struct Preset {
   bool timed = false;            // true: lasts ms, then back to normal. false: stays until something changes it
   bool idleAction = false;       // a small random action while idle
   unsigned long ms = 0;          // how long a timed emotion lasts
+  float ease = 0;                // transition speed: 0 = normal, 2 = twice as fast, 0.5 = slower
+  MiniFaceFn mini = nullptr;     // optional small face for the chat header (nullptr = the normal small face)
 };
 
-inline Preset preset(Emo e) {
+inline Preset builtinPreset(Emo e) {
   Preset p;                      // start from the neutral face (see Look.h for the defaults)
   Look& L = p.look;
   switch (e) {
@@ -94,8 +100,51 @@ inline Preset preset(Emo e) {
       L.winkL = 1;
       p.timed = true; p.idleAction = true; p.ms = 900;
       break;
+    default:
+      break;
   }
   return p;
+}
+
+// ---------------------------------------------------------------------------
+// CUSTOM EMOTIONS. registerEmotion() adds one at run time (from include/face/Custom.h), so no app has to change.
+// ---------------------------------------------------------------------------
+#define MAX_CUSTOM_EMOTIONS 16
+
+struct CustomEmotion { const char* name; Preset preset; };
+inline CustomEmotion* customEmotionTable() { static CustomEmotion t[MAX_CUSTOM_EMOTIONS]; return t; }
+inline uint8_t& customEmotionCount() { static uint8_t n = 0; return n; }
+
+// Returns the new emotion, or E_IDLE when the table is full.
+inline Emo registerEmotion(const char* name, const Preset& p) {
+  uint8_t& n = customEmotionCount();
+  if (n >= MAX_CUSTOM_EMOTIONS) return E_IDLE;
+  customEmotionTable()[n].name = name;
+  customEmotionTable()[n].preset = p;
+  return (Emo)(E_COUNT + n++);
+}
+
+// The face data of any emotion, built-in or custom (an unknown number gives the neutral face).
+inline Preset preset(Emo e) {
+  int i = (int)e - (int)E_COUNT;
+  if (i < 0) return builtinPreset(e);
+  if (i < (int)customEmotionCount()) return customEmotionTable()[i].preset;
+  return builtinPreset(E_IDLE);
+}
+
+inline float easeOf(Emo e) {                  // transition speed multiplier of an emotion (1 = normal)
+  float x = preset(e).ease;
+  return x > 0 ? x : 1.0f;
+}
+
+inline const char* emotionName(Emo e) {
+  static const char* const names[E_COUNT] = {"idle", "happy", "love", "angry", "sad", "sleepy", "sleep",
+                                             "dizzy", "scared", "ooh", "squint", "think", "yawn", "wink"};
+  int i = (int)e;
+  if (i >= 0 && i < (int)E_COUNT) return names[i];
+  i -= (int)E_COUNT;
+  if (i < (int)customEmotionCount()) return customEmotionTable()[i].name;
+  return "?";
 }
 
 // ---------------------------------------------------------------------------

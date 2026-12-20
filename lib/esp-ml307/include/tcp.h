@@ -20,15 +20,15 @@ public:
         disconnect_callback_ = callback;
     }
     
-    // 连接状态查询
+    // Connection state queries
     bool connected() const { return connected_; }
 
 protected:
     std::function<void(std::string&& data)> stream_callback_;
     std::function<void()> disconnect_callback_;
     
-    // 连接状态管理
-    bool connected_ = false;         // 是否可以正常读写数据
+    // Connection state
+    bool connected_ = false;         // whether data can be read and written
 };
 
 #endif // TCP_H

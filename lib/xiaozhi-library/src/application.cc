@@ -307,6 +307,7 @@ void Application::HandleActivationDoneEvent() {
     std::string message = std::string(Lang::Strings::VERSION) + ota_->GetCurrentVersion();
     display->ShowNotification(message.c_str());
     display->SetChatMessage("system", "");
+    display->SetActivationInfo(true, "", "");
 
     // Release OTA object after activation is complete
     ota_.reset();
@@ -627,6 +628,8 @@ void Application::ShowActivationCode(const std::string& code, const std::string&
         digit_sound{'8', Lang::Sounds::OGG_8},
         digit_sound{'9', Lang::Sounds::OGG_9}
     }};
+
+    Board::GetInstance().GetDisplay()->SetActivationInfo(false, code.c_str(), message.c_str());   // Settings screen shows it
 
     // This sentence uses 9KB of SRAM, so we need to wait for it to finish
     Alert(Lang::Strings::ACTIVATION, message.c_str(), "link", Lang::Sounds::OGG_ACTIVATION);

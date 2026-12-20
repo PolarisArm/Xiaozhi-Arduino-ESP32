@@ -16,6 +16,10 @@ void XiaozhiClass::setWifi(const char* ssid, const char* password) {
     if (password) strlcpy(wifi_pass_, password, sizeof(wifi_pass_));
 }
 
+void XiaozhiClass::useExternalWifi() {
+    WifiBoard::SetExternalManager(true);
+}
+
 void XiaozhiClass::begin() {
     if (initialized_) {
         ESP_LOGW(TAG, "Already initialized");

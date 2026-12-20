@@ -19,8 +19,13 @@ static const char *TAG = "WifiBoard";
 
 static constexpr int CONNECT_TIMEOUT_SEC = 60;
 
+static bool s_external = false;
 static char s_ssid[33] = {0};
 static char s_pass[65] = {0};
+
+void WifiBoard::SetExternalManager(bool on) {
+    s_external = on;
+}
 
 void WifiBoard::SetCredentials(const char* ssid, const char* password) {
     s_ssid[0] = 0;
@@ -57,7 +62,7 @@ void WifiBoard::StartNetwork() {
         WiFi.onEvent([this](arduino_event_id_t event, arduino_event_info_t info) {
             switch (event) {
                 case ARDUINO_EVENT_WIFI_STA_START:
-                    OnNetworkEvent(NetworkEvent::Scanning);
+                    if (!s_external) OnNetworkEvent(NetworkEvent::Scanning);
                     break;
                 case ARDUINO_EVENT_WIFI_STA_GOT_IP:
                     OnNetworkEvent(NetworkEvent::Connected, std::string(WiFi.SSID().c_str()));
@@ -69,6 +74,10 @@ void WifiBoard::StartNetwork() {
                     break;
             }
         });
+    }
+    if (s_external) {               // the WifiManager connects; just report what already happened
+        if (WiFi.status() == WL_CONNECTED) OnNetworkEvent(NetworkEvent::Connected, std::string(WiFi.SSID().c_str()));
+        return;
     }
     WiFi.persistent(true);          // Arduino keeps the last good credentials in flash
     WiFi.setAutoReconnect(true);    // and reconnects by itself after a drop
@@ -91,6 +100,7 @@ void WifiBoard::TryWifiConnect() {
 }
 
 void WifiBoard::Reconnect() {
+    if (s_external) return;         // the WifiManager reconnects
     ESP_LOGI(TAG, "Reconnect requested");
     GetDisplay()->ShowNotification("Reconnecting Wi-Fi...");
     WiFi.disconnect(false, false);
@@ -179,9 +189,6 @@ std::string WifiBoard::GetDeviceStatusJson() {
     cJSON_AddItemToObject(root, "audio_speaker", audio_speaker);
 
     auto screen = cJSON_CreateObject();
-    if (auto backlight = board.GetBacklight()) {
-        cJSON_AddNumberToObject(screen, "brightness", backlight->brightness());
-    }
     cJSON_AddItemToObject(root, "screen", screen);
 
     int level = 0;

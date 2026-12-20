@@ -4,10 +4,10 @@
 /**
  * Xiaozhi AI Voice Assistant - Arduino Library
  * 
- * 从 xiaozhi-esp32 IDF 项目移植而来的 Arduino 库。
- * 支持多种 ESP32 开发板的 AI 语音助手框架。
+ * Arduino library ported from the xiaozhi-esp32 IDF project.
+ * AI voice assistant framework for ESP32 boards.
  * 
- * 使用方法:
+ * Usage:
  *   #include <Xiaozhi.h>
  * 
  *   void setup() {
@@ -21,7 +21,7 @@
 #include <Arduino.h>
 #include "xiaozhi_config.h"
 
-// 核心模块
+// Core modules
 #include "application.h"
 #include "device_state.h"
 #include "device_state_machine.h"
@@ -30,25 +30,25 @@
 #include "ota.h"
 #include "mcp_server.h"
 
-// 音频模块
+// Audio modules
 #include "audio/audio_codec.h"
 #include "audio/audio_service.h"
 
-// 协议模块
+// Protocol modules
 #include "protocols/protocol.h"
 
-// 显示模块
+// Display module
 #include "display/display.h"
 #include "display/desk_display.h"
 
-// Board 抽象层
+// Board abstraction layer
 #include "boards/common/board.h"
 
 /**
- * XiaozhiClass - Arduino 风格的包装类
+ * XiaozhiClass - Arduino-style wrapper class
  * 
- * 提供简洁的 Arduino API 来使用小智语音助手功能。
- * 在内部使用 Application 单例管理所有功能。
+ * Simple Arduino API for the Xiaozhi voice assistant.
+ * Uses the Application singleton internally to manage everything.
  */
 class XiaozhiClass {
 public:
@@ -60,6 +60,12 @@ public:
      * Empty ssid = use the credentials Arduino WiFi saved in flash from an earlier connection.
      */
     void setWifi(const char* ssid, const char* password);
+
+    /**
+     * Let the sketch's own Wi-Fi manager own the connection. Call BEFORE begin().
+     * Xiaozhi then waits for the network instead of connecting by itself.
+     */
+    void useExternalWifi();
 
     /**
      * Start Xiaozhi. Call once in setup().
@@ -79,27 +85,27 @@ public:
     bool isReady() const { return ready_; }
 
     /**
-     * 获取当前设备状态 (only valid when isReady())
+     * Get the current device state (only valid when isReady())
      */
     DeviceState getState() const;
 
     /**
-     * 获取状态名称字符串
+     * Get the state name as a string
      */
     const char* getStateName() const;
 
     /**
-     * 触发聊天状态切换 (开始/停止对话)
+     * Toggle the chat state (start / stop the conversation)
      */
     void toggleChat();
 
     /**
-     * 开始监听
+     * Start listening
      */
     void startListening();
 
     /**
-     * 停止监听
+     * Stop listening
      */
     void stopListening();
 
@@ -110,37 +116,37 @@ public:
     void enterWifiConfig();
 
     /**
-     * 设置音量 (0-100)
+     * Set the volume (0-100)
      */
     void setVolume(int volume);
 
     /**
-     * 获取当前音量
+     * Get the current volume
      */
     int getVolume() const;
 
     /**
-     * 重启设备
+     * Restart the device
      */
     void reboot();
 
     /**
-     * 是否检测到语音
+     * Whether voice is detected
      */
     bool isVoiceDetected() const;
 
     /**
-     * 获取 Application 实例 (高级用法)
+     * Get the Application instance (advanced)
      */
     Application& getApplication();
 
     /**
-     * 获取 Board 实例 (高级用法)
+     * Get the Board instance (advanced)
      */
     Board& getBoard();
 
     /**
-     * 获取 McpServer 实例 (高级用法)
+     * Get the McpServer instance (advanced)
      */
     McpServer& getMcpServer();
 
@@ -154,7 +160,7 @@ private:
     static void mainTaskFunc(void* param);
 };
 
-// 全局实例
+// Global instance
 extern XiaozhiClass Xiaozhi;
 
 #endif // XIAOZHI_H

@@ -11,11 +11,18 @@
 #include "apps/DinoApp.h"
 #include "apps/MotionApp.h"
 #include "apps/AssistantApp.h"
+#include "apps/SettingsApp.h"
+#include "face/Custom.h"
+#include "net/WifiManager.h"
+#include "net/TimeSync.h"
+#include "ui/WifiBanner.h"
 #include "apps/MenuApp.h"
 
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, U8X8_PIN_NONE);
 Button button;
 AppManager appManager;
+WifiManager wifiManager;
+TimeSync    timeSync;
 Mpu6500 mpu;
 
 // ---- app registry: to add an app, create it in src/apps/ and add one line here ----
@@ -25,6 +32,7 @@ StopwatchApp stopwatchApp;
 DinoApp      dinoApp;
 MotionApp    motionApp;
 AssistantApp assistantApp;
+SettingsApp  settingsApp;
 
 const AppEntry ENTRIES[] = {
   {"Buddy",     &buddyApp,     iconBuddy},
@@ -33,6 +41,7 @@ const AppEntry ENTRIES[] = {
   {"Dino",      &dinoApp,      iconDino},
   {"Motion",    &motionApp,    iconMotion},
   {"Assistant", &assistantApp, iconAssistant},   // Xiaozhi voice assistant
+  {"Settings",  &settingsApp,  iconSettings},    // Wi-Fi, Xiaozhi code, device info
 };
 MenuApp menuApp(ENTRIES, sizeof(ENTRIES) / sizeof(ENTRIES[0]));
 
@@ -47,12 +56,15 @@ void setup() {
   mpu.begin();                             // finds the MPU6500, starts its FIFO
   appManager.begin(&menuApp, &buddyApp);   // (menu, first app)
 
-  setenv("TZ", TZ_POSIX, 1);               // local time zone for the Time app (also used once Xiaozhi sets the clock)
-  tzset();
+  timeSync.begin();                        // time zone for the clock (the time itself comes from NTP, see net/TimeSync.h)
 
-  // Xiaozhi voice assistant: INMP441 mic + I2S speaker, pins in include/boards/<board>/pins.h.
+  // Xiaozhi voice assistant: INMP441 mic + I2S speaker, pins in include/hardware/<board>/pins.h.
   // It starts in its own task and keeps running in the background; the Assistant app only shows it.
   // Wi-Fi credentials are not in the source: Xiaozhi reconnects with the credentials saved on the device.
+  registerCustomAssets();                  // your emotions / faces (include/face/Custom.h)
+  setActiveFace(FACE_STYLE);               // the face the apps draw
+  wifiManager.begin();                     // saved network, or the setup network + page
+  Xiaozhi.useExternalWifi();               // the Wi-Fi manager owns the connection
   Xiaozhi.begin();
 }
 
@@ -61,6 +73,9 @@ void loop() {
 
   Btn e = button.poll(appManager.current()->wantsRawPress());
   if (e != B_NONE) appManager.handle(e);
+
+  wifiManager.loop(now);                   // reconnects, serves the setup page (never blocks)
+  timeSync.loop(wifiManager.connected());  // starts NTP once Wi-Fi is up
 
   mpu.update(now);                         // read new motion samples
   MotionEvent me; float arg;
@@ -72,6 +87,7 @@ void loop() {
     lastFrame = now;
     display.clearBuffer();
     appManager.current()->draw(display, now);
+    drawWifiBanner(display, now);            // IP address / setup hints over any app, for a few seconds
     display.sendBuffer();
   }
 

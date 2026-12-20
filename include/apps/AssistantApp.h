@@ -4,7 +4,10 @@
 #include <vector>
 #include <Xiaozhi.h>
 #include "../App.h"
+#include "../net/WifiManager.h"
 #include "../face/Face.h"
+#include "../face/Faces.h"
+#include "../face/EmotionMap.h"
 #include "../face/Emotions.h"
 
 // The Xiaozhi voice assistant, drawn with U8g2 on the 128x64 OLED.
@@ -25,7 +28,7 @@
 // A popup (volume, "Reconnecting Wi-Fi...", ...) is a bar at the bottom.
 class AssistantApp : public App {
  public:
-  AssistantApp() { _face.snap(preset(E_IDLE).look); }
+  AssistantApp() {}
 
   void onEnter() override {
     _lastActivity = millis();
@@ -39,7 +42,7 @@ class AssistantApp : public App {
     switch (e) {
       case B_SINGLE: Xiaozhi.toggleChat(); break;
       case B_DOUBLE: nextVolume(); break;
-      case B_TRIPLE: Xiaozhi.enterWifiConfig(); break;
+      case B_TRIPLE: wifiManager.reconnect(); toast("Reconnecting Wi-Fi"); break;
       default: break;
     }
   }
@@ -86,7 +89,8 @@ class AssistantApp : public App {
       _glY = random(-40, 41) / 100.0f;
       _nextGlance = now + random(1200, 3500);
     }
-    _face.step(targetLook(now), 0.28f, 0.2f);
+    float ease = easeOf(_emo);
+    face().step(targetLook(now), fminf(1.0f, 0.28f * ease), fminf(1.0f, 0.2f * ease));
   }
 
   void draw(U8G2& d, unsigned long now) override {
@@ -104,7 +108,11 @@ class AssistantApp : public App {
   }
 
  private:
-  Face _face;
+  FaceStyle* _f = nullptr;
+  FaceStyle& face() {                                  // the active face, created the first time it is needed
+    if (!_f) { _f = makeFace(); _f->snap(preset(E_IDLE).look); }
+    return *_f;
+  }
   DeskDisplay::State _st;
   DeviceState _devState = kDeviceStateStarting, _lastDevState = kDeviceStateStarting;
   bool _voice = false;
@@ -136,20 +144,8 @@ class AssistantApp : public App {
   // Xiaozhi sends these names: neutral happy laughing funny sad angry crying loving embarrassed
   // surprised shocked thinking winking cool relaxed delicious kissy confident sleepy silly confused
   // plus icon names for alerts (microchip_ai, triangle_exclamation, circle_xmark, cloud_slash...).
-  static Emo emoFromName(const std::string& n) {
-    if (n == "happy" || n == "laughing" || n == "funny" || n == "cool" || n == "relaxed" ||
-        n == "delicious" || n == "confident")                       return E_HAPPY;
-    if (n == "loving" || n == "kissy")                              return E_LOVE;
-    if (n == "winking")                                             return E_WINK;
-    if (n == "sad" || n == "crying" || n == "cloud_slash" || n == "circle_xmark") return E_SAD;
-    if (n == "angry")                                               return E_ANGRY;
-    if (n == "surprised" || n == "shocked")                         return E_OOH;
-    if (n == "thinking" || n == "confused" || n == "microchip_ai")  return E_THINK;
-    if (n == "embarrassed" || n == "triangle_exclamation")          return E_SCARED;
-    if (n == "silly")                                               return E_DIZZY;
-    if (n == "sleepy")                                              return E_SLEEPY;
-    return E_IDLE;                                                  // neutral and anything unknown
-  }
+  // the Xiaozhi -> DeskBot emotion table lives in face/EmotionMap.h
+  static Emo emoFromName(const std::string& n) { return emotionFromXiaozhi(n.c_str()); }
 
   void setEmotion(Emo e, unsigned long now) {
     _emo = e;
@@ -266,7 +262,7 @@ class AssistantApp : public App {
     std::string status = foldAscii(_st.status);
     if (!Xiaozhi.isReady() && status.empty()) status = "Starting";
     uint8_t fx = preset(_emo).fx;
-    _face.draw(d, now, blinkAmt(now), 0, fx, status.empty() ? nullptr : status.c_str());
+    face().draw(d, now, blinkAmt(now), 0, fx, status.empty() ? nullptr : status.c_str());
   }
 
   // ---------------------------------------------------------------- text view
@@ -338,9 +334,12 @@ class AssistantApp : public App {
         d.drawRBox(lx, cy - 4, 5, 6, 2); d.drawRBox(rx, cy - 4, 5, 6, 2);
         d.drawPixel(rx + 9, cy - 4);
         break;
-      default:                                        // normal
+      default: {                                      // normal, or the small face of a custom emotion
+        Preset cp = preset(e);
+        if (cp.mini) { cp.mini(d, cx, cy); break; }
         d.drawRBox(lx, cy - 3, 5, 7, 2); d.drawRBox(rx, cy - 3, 5, 7, 2);
         break;
+      }
     }
   }
 

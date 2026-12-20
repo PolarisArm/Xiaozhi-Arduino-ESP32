@@ -1,224 +1,250 @@
-# Desk buddy
+# DeskBot: desk buddy with the Xiaozhi voice assistant
 
-A desk companion with an animated face, a menu, a clock, a stopwatch, a dino game and a motion sensor (it notices falls and shaking), controlled by **one push button**.
+An ESP32-S3 desk companion with an animated face, a clock, a stopwatch, a game, a motion sensor, a Settings screen
+and the **Xiaozhi** voice assistant, controlled by **one push button** and shown on a small OLED.
 
-- Board: ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM)
-- Display: 0.96" SSD1306 OLED, 128x64, I2C
-- Input: one push button
-- Motion sensor: MPU6500 on the same I2C bus (raw register code, no library)
-- Build: PlatformIO + Arduino framework, library `olikraus/U8g2`
+This README describes what is in the code. A feature is only marked *confirmed* when it was seen working on the real device.
 
-## Wiring
-
-| Part | Pin |
+| Feature | Status |
 |---|---|
-| Button | GPIO10 to GND (internal pull-up, no resistor) |
-| OLED SDA | GPIO8 |
-| OLED SCL | GPIO9 |
-| OLED VCC / GND | 3V3 / GND |
-| MPU6500 SDA / SCL | GPIO8 / GPIO9 (same wires as the OLED) |
-| MPU6500 VCC / GND | 3V3 / GND |
-| MPU6500 AD0 | GND = address 0x68 (3V3 = 0x69, then set `MPU_ADDR` in `config.h`) |
-| MPU6500 INT | not used |
+| Face, menu, Time, Stopwatch, Dino, Motion apps | worked before the Xiaozhi integration |
+| Xiaozhi assistant (mic, speaker, Opus, WebSocket) | built; recognition and sound **confirmed** after the mic gain fix |
+| Wi-Fi manager (setup network + page, saved in flash) | built; saving and reloading the network **seen working**; retry/fallback not tested |
+| Settings app, on-screen IP banner | built; the banner **seen on the device** (rule changed afterwards: first-time setup only) |
+| Emotion mapping and the custom emotion / face framework | built; mapping host-tested; faces **not yet checked** after the refactor |
+| Clock from its own NTP sync (independent of Xiaozhi) | **new, not yet built or tested** |
+| New partition table (`otadata` at 0xE000) | **new, not yet tested on the board** |
 
-Avoid GPIO35-37 (used by the octal PSRAM). All pins are set in `src/config.h`.
+---
 
-## First run
+## 1. Overview
+Everything on screen is an **App** (a class with `onEnter / onExit / onButton / update / draw`). `main.cpp` only knows that interface: it reads the button, calls the current app, and draws one frame about every 33 ms. Xiaozhi runs in its own FreeRTOS tasks in the background and only writes its state into a display object (`DeskDisplay`); the Assistant app reads it and draws it, so **only the Arduino loop task ever touches the OLED**.
 
-1. Open the folder in PlatformIO and upload.
-2. For the Time app, set `WIFI_SSID`, `WIFI_PASS` (and `TZ_POSIX` if not UTC+6) in `src/config.h`.
-3. `-DARDUINO_USB_CDC_ON_BOOT=1` in `platformio.ini` sends Serial over the native USB port. Remove it if you use the UART port.
-4. If you use your own `platformio.ini`, keep the build flag `-DU8G2_16BIT` (it is in the one in this folder). It lets U8g2 clip shapes that are partly outside the screen (menu icons at the edges, cacti leaving the screen, the bouncing face). Newer U8g2 versions turn it on by themselves on the ESP32; older ones do not.
-
-## Controls
-
-Button events: **single**, **double**, **triple** click and **long** press (hold ~0.8 s).
-A single click is recognized after a short wait (300 ms) so a double click can be told apart. Change `MULTI_CLICK_GAP_MS` in `config.h` to trade snappiness against easy double clicks.
-Games use **raw mode** instead: the press is reported instantly (`B_PRESS`), with no waiting and no double/triple click. An app asks for it by returning `true` from `wantsRawPress()`.
-
-| Where | single | double | triple | long |
-|---|---|---|---|---|
-| Any app | app specific | app specific | app specific | open the menu |
-| Menu | next app | previous app | - | open the centered app |
-| Buddy | happy (3 quick = angry) | love | dizzy | open the menu |
-| Time | switch face | 12h / 24h | - | open the menu |
-| Stopwatch | start / stop | lap (running) or reset (stopped) | - | open the menu |
-| Dino (raw) | jump / start / retry / resume (instant press) | - | - | open the menu |
-| Motion | next page | - | - | open the menu |
-
-The menu starts on the app you came from, so long press + long press = go back.
-
-## Voice assistant (Xiaozhi)
-
-The Xiaozhi AI assistant runs in the background (its own FreeRTOS tasks). The **Assistant** app in the
-menu shows it on the OLED with U8g2: the Buddy eyes follow Xiaozhi's emotion, and what you / Xiaozhi say
-is word-wrapped and scrolls by itself. There is no LVGL, no codec chip and no button library.
-
-| Wiring (ESP32-S3 N16R8) | GPIO |
+## 2. Hardware requirements
+| Part | Notes |
 |---|---|
-| INMP441 WS / SCK / SD (L/R pin to GND) | 4 / 5 / 6 |
-| I2S speaker amp (MAX98357A) DIN / BCLK / LRC | 7 / 15 / 16 |
-| OLED SDA / SCL, push button | 8 / 9, 10 |
+| ESP32-S3 N16R8 board | 16 MB flash, 8 MB octal PSRAM. PlatformIO board `4d_systems_esp32s3_gen4_r8n16` |
+| 0.96" OLED, SSD1306, 128x64, I2C | driven by U8g2 |
+| Push button | to GND, internal pull-up |
+| MPU6500 motion sensor (I2C) | optional, same I2C bus as the OLED; raw register code, no library |
+| INMP441 I2S microphone | no codec chip; its L/R pin must be tied to GND (left channel) |
+| MAX98357A I2S amplifier + speaker | optional if you do not need sound |
 
-Change the audio pins in `lib/xiaozhi-library/src/boards/deskbuddy/config.h`.
+## 3. Supported board
+One board: **deskbuddy** (above). Pins: [section 7](#7-gpio-and-hardware-configuration). To add another: [section 15](#15-adding-a-new-board).
 
-Assistant app controls: **single click** start/stop the conversation, **double click** volume
-(20/40/60/80/100), **triple click** reconnect WiFi, **long press** menu.
+## 4. Project structure
+```
+platformio.ini            build settings, the active board flag
+partitions.csv            flash layout (section 20)
+src/main.cpp              the only file in src/: setup, loop, app list
+include/
+  config.h                THE config file: includes the two folders below
+  hardware/               the board
+    board_select.h          picks the board (-DDESKBOT_BOARD_<NAME>)
+    deskbuddy/pins.h        pins, display size, audio rates of this board
+    _template/pins.h        copy-me for a new board
+    xiaozhi_board.h         board type string sent to the Xiaozhi server
+  app/app_config.h        every other setting (features, timing, time zone, Wi-Fi setup)
+  App.h Button.h Mpu.h Net.h image.h
+  apps/                   Buddy, Clock, Stopwatch, Dino, Motion, Assistant, Settings, Menu
+  face/                   Look.h Emotions.h EmotionMap.h FaceStyle.h Face.h Faces.h Custom.h
+  net/                    WifiManager.h WifiStore.h WifiPortal.h WifiPortalPage.h TimeSync.h
+  ui/                     Icons.h WifiBanner.h
+lib/
+  xiaozhi-library/        Xiaozhi (audio service, protocols, OTA client, MCP, board code)
+  esp-ml307/              HTTP / WebSocket / MQTT / TCP / TLS socket layer (the modem part was removed)
+  esp_audio_codec/        Opus encoder/decoder (precompiled esp32s3 archive + headers)
+  esp_audio_effects/      sample-rate converter (precompiled esp32s3 archive + headers)
+docs/                     one document per topic (below)
+tools/                    check_partitions.py, host_tests/ (tests that run on the PC)
+old/                      old sketches, not built
+```
+Documents: `ADDING_A_BOARD.md`, `WIFI_MANAGER.md`, `EMOTIONS_AND_FACES.md`, `OTA_AND_FLASH.md`, and `CHANGES.md` (the full history of the cleanup, in the project root).
 
-WiFi: `WIFI_SSID` / `WIFI_PASS` in `src/config.h` are used with the standard Arduino `WiFi` class.
-Leave `WIFI_SSID` empty to reuse the credentials Arduino WiFi saved in flash earlier. The first time, Xiaozhi shows an activation
-code on the screen: enter it on the Xiaozhi website to link the device.
+## 5. Development environment
+- VS Code + the PlatformIO extension.
+- Platform `pioarduino` (`platform-espressif32` stable, Arduino-ESP32 3.x), set in `platformio.ini`.
+- A USB cable to the board. On Windows, if the build log prints "Firmware metrics can not be shown", set the terminal code page to UTF-8; this is only cosmetic.
+- The first build downloads the toolchain and U8g2 and takes several minutes.
 
-The Xiaozhi server can no longer replace this firmware (`XIAOZHI_ALLOW_FIRMWARE_OTA` is 0).
-The assistant speaks English (`assets/lang_config.h` was regenerated for en-US with
-`scripts/generate_lang_config.py` and `generate_sound_data.py`).
-
-## Buddy face and emotions
-
-The face is drawn in one style: two rounded-square eyes, each with a black pupil and a small white shine, no mouth. Emotions change the eye shape, lids, pupil, and small drawings around the face.
-
-| Emotion | Triggered by | Looks like |
+## 6. Dependencies
+| What | Version / source | Needed |
 |---|---|---|
-| Idle | default | open eyes, pupils wander (rest position is up-right), blinks (1 in 5 is a double blink) |
-| Happy | single click | arched eyes `^ ^`, twinkling sparkles (2 s) |
-| Love | double click | heart eyes, small hearts rising at the sides (3 s) |
-| Dizzy | triple click | spiral eyes, head swaying in a circle, three stars circling above (2.5 s) |
-| Angry | 3 single clicks within 4 s | glaring tilted eyes, trembling, anger mark, text "DON'T DO IT AGAIN!" (2.5 s) |
-| Sad | no input for 25 s | droopy eyes with big pupils looking down, a falling tear |
-| Sleepy | no input for 45 s | heavy half-closed lids, slow blinks |
-| Asleep | no input for 60 s | closed eyes, floating "z"; any press wakes it |
-| Scared | it falls (motion sensor) | wide eyes, tiny pupils, trembling, sweat drop. Text "OH NO!" while falling, "HELP!" after landing (1.5 s each) |
-| Dizzy (after a fall) | right after "HELP!" | the dizzy face with the text "OUCH..." (2.5 s) |
-| Dizzy then angry (shaken) | you shake it | dizzy for as long as you shake, then angry for 3 s |
-| Looks around | tilted past the dead band (12 degrees) | pupils (and eyes a little) look the way it leans: up, down, left, right |
-| Oooooh | tilted to an extreme (50 degrees) | big eyes with big shiny pupils, sparkles, text "OOOOH!" (4 s, then it gets used to it) |
-| Squint, Think, Yawn, Wink | random, every 5-10 s while idle | narrow eyes / pupils up-right / eyes squeezed / one eye closed as a bowl `U` |
+| pioarduino platform | `platform-espressif32` stable zip (URL in `platformio.ini`) | yes |
+| U8g2 | `olikraus/U8g2 ^2.36.18` (`lib_deps`) | yes |
+| Arduino-ESP32 libraries `WiFi`, `WebServer`, `DNSServer`, `Preferences`, `Wire` | ship with the core | yes |
+| ESP-IDF parts used through the core: `mqtt_client`, `esp_tls`, `esp_ota`, `esp_sntp`, `cJSON` | ship with the core (the build links them) | yes |
+| `lib/esp_audio_codec` (Opus) | precompiled `libesp_audio_codec.a`, esp32s3 | yes |
+| `lib/esp_audio_effects` (sample-rate converter) | precompiled `libesp_audio_effects.a`, esp32s3 | yes |
+| esp-sr (wake word, echo cancellation) | **not used**: not in the Arduino core; compiled out (`XIAOZHI_USE_WAKE_WORD=0`) | no |
+| LVGL, 4G modem, LEDs, camera | removed | no |
 
-Every button press also makes the buddy bounce and widen its eyes for a moment.
-Motion events only reach the buddy while the Buddy screen is active. A drop wakes it up, and so does shaking it.
+The two audio libraries are in `lib_ignore` and linked with `-L/-l` flags in `platformio.ini`, so PlatformIO does not build them.
 
-**Startup animation:** at power-up the screen shows a thin line on each side that grows, the eyes pop open, look left, look right, look at you and blink, then it says "HELLO!" (about 4 s). A button press skips it. Switch it off with `BOOT_ANIMATION 0` in `config.h`.
+## 7. GPIO and hardware configuration
+All in `include/hardware/deskbuddy/pins.h`. Avoid GPIO 26-37 (flash + octal PSRAM), 19/20 (USB), 0, 3, 45, 46 (strapping).
 
-## Time faces
+| Function | Macro | GPIO |
+|---|---|---|
+| OLED SDA / SCL | `SDA_PIN` / `SCL_PIN` | 8 / 9 (shared with the MPU6500) |
+| Push button | `BUTTON_PIN` | 10 (to GND) |
+| MPU6500 address | `MPU_ADDR` | 0x68 (0x69 if AD0 is tied to 3V3) |
+| Mic WS / SCK / SD | `AUDIO_I2S_MIC_GPIO_WS/SCK/DIN` | 40 / 42 / 41 |
+| Speaker DIN / BCLK / LRC | `AUDIO_I2S_SPK_GPIO_DOUT/BCLK/LRCK` | 7 / 5 / 6 |
+| Sample rates | `AUDIO_INPUT_SAMPLE_RATE` / `AUDIO_OUTPUT_SAMPLE_RATE` | 16000 / 24000 |
+| Mic gain | `AUDIO_MIC_SHIFT` | 16 (INMP441 sample `>>` 16 = unity; 14 = +12 dB). A shift of 12 clipped speech and hurt recognition |
 
-Single click switches between two faces, double click toggles 12h / 24h:
-1. **Analog + digital:** analog clock with a smooth sweeping second hand on the left; date, digital time, AM/PM or 24H tag, seconds and a seconds bar on the right.
-2. **Big digital:** large HH:MM with blinking colon and seconds, date on top, a seconds progress line, and a weekday strip with today highlighted.
+Microphone and speaker use two separate I2S ports (simplex), mono left channel.
 
-The WiFi connection starts the first time you open the Time screen (not at boot). Before the time is synced the screen shows a clock icon with "Connecting WiFi..." / "Syncing time..." (or "No WiFi set" if `config.h` has no SSID).
+## 8. Wi-Fi manager and the setup network
+Details: `docs/WIFI_MANAGER.md`. Short version:
+- **No Wi-Fi credentials in the source.** Boot with a saved network: connect. Nothing saved, or 5 failed attempts: open the setup network **`DeskBot-Setup`** (password `deskbot-setup`, set in `app/app_config.h`).
+- Join it from a phone; the page opens by itself, or browse to `http://192.168.4.1/`. Pick or type the network, enter the password, press Connect. It is saved in flash **only after it connected**, then the setup network closes. No restart.
+- It reconnects by itself if the link drops. Settings -> Wi-Fi -> triple click twice = forget the saved network.
+- On the OLED: the setup network name and password when it opens, the address to open when a phone joins, and `Wi-Fi connected` + **IP address** after you set up a network. Normal boots show no banner (the IP is on the Settings Wi-Fi page).
+- The setup password is public in the source and the saved network is not encrypted. Set your own `WIFI_AP_PASSWORD`.
 
-## Motion sensor (MPU6500)
+Files: `WifiManager.h` (decisions), `WifiStore.h` (flash), `WifiPortal.h` + `WifiPortalPage.h` (web page).
 
-`Mpu.h` talks to the sensor with plain I2C register reads (no library). The sensor measures 200 times a second and keeps every sample in its own 512 byte buffer (FIFO), which `main.cpp` empties every loop. That way no sample is lost while the OLED is busy.
+## 9. Xiaozhi integration
+Xiaozhi is a voice assistant service: the device streams the microphone (Opus, 16 kHz) to the server over a WebSocket (MQTT + UDP is also compiled in; the server chooses) and plays the answer (Opus, 24 kHz). The library is the original `xiaozhi-esp32` code ported to Arduino, with these changes: one board (`deskbuddy`, raw I2S), Wi-Fi owned by `WifiManager` (`Xiaozhi.useExternalWifi()`), no wake word, no LED/camera/backlight/4G, English only.
+- **Start:** `Xiaozhi.begin()` in `setup()` starts its tasks. Single click in the Assistant app starts or stops a conversation; double click changes the volume.
+- **Activation:** at boot the device asks the server (`XIAOZHI_OTA_VERSION_URL`, default `https://api.tenclass.net/xiaozhi/ota/`). A new device gets a **verification code** that you enter in the server's control panel. Settings -> Xiaozhi shows it (`Activated` afterwards). The code exists only until activation.
+- **Server firmware updates are off** (`XIAOZHI_ALLOW_FIRMWARE_OTA 0`): the server can never replace your firmware. The server's time is **not** used for the clock.
+- **Display bridge:** `DeskDisplay` (in the library, thread-safe) stores status, emotion, chat text, popups and the activation code; `AssistantApp` draws them.
+- Settings: `lib/xiaozhi-library/src/xiaozhi_config.h` (each one is documented there).
 
-How the detection works (all limits are in `config.h`, under "motion sensor"):
-- **Fall:** the total acceleration |a| is about 0 g while falling and stays flat. Below `FREEFALL_G` for `FREEFALL_MS`, with little wobble = falling. The fall ends with a landing: |a| above `IMPACT_G`, or gravity back for 20 ms (soft landing or caught). No landing within 1.5 s = it gives up. A shake that only dips through 0 g for a moment does not count as a fall.
-- **Shake:** gravity is subtracted first (a slow average of the acceleration), so a sensor offset or a tilted sensor does not matter. What is left must swing at least `SHAKE_G` hard and change direction `SHAKE_SWINGS` times within `SHAKE_WINDOW_MS`. One knock, a set-down bounce, walking or slowly lifting it does not count. Shaking ends after `SHAKE_HOLD_MS` without a swing.
-- **Fall vs shake:** a fall never counts as a shake, and shaking is ignored for 1.5 s after a landing (the bounce).
-- **Unplugged sensor:** if the sensor stops answering, the Motion page shows "MPU6500 not found" and the Buddy ignores tilt. It looks for the sensor again every 5 s, so plugging it back in works without a reboot.
-- **Tilt:** the Buddy reads the tilt from gravity (only while it is held still). Below `TILT_DEADBAND_DEG` nothing happens; up to `TILT_EXTREME_DEG` the eyes turn gradually. If the eyes look the wrong way, change `TILT_SWAP`, `TILT_FLIP_X`, `TILT_FLIP_Y` in `config.h` (depends on how the sensor is mounted).
+## 10. Xiaozhi to DeskBot emotion mapping
+The one table is `include/face/EmotionMap.h`. Unknown or empty names give the normal face (`E_IDLE`). Full table in `docs/EMOTIONS_AND_FACES.md`:
 
-**Motion page** (menu), single click switches the page:
-1. Values: temperature, status word (still / moving / SHAKING / FALLING), acceleration in g, rotation in degrees per second, total |a|, pitch and roll, and a tilt bubble.
-2. Graph of |a| for the last 4 seconds. Dotted lines: 1 g (still), `FREEFALL_G`, `IMPACT_G`. A fall shows as a drop to the 0 g line followed by a spike; a shake draws a wave. The top line shows |a|, `dyn` (movement with gravity removed) and `sw` (swings counted); the bottom line shows the last event (landing peak in g, fall length in ms, shake length).
+| Xiaozhi | DeskBot |
+|---|---|
+| neutral | `E_IDLE` |
+| happy, laughing, funny, cool, relaxed, delicious, confident | `E_HAPPY` |
+| loving, kissy | `E_LOVE` |
+| winking | `E_WINK` |
+| sad, crying (and alert icons cloud_slash, circle_xmark) | `E_SAD` |
+| angry | `E_ANGRY` |
+| surprised, shocked | `E_OOH` |
+| thinking, confused (and microchip_ai) | `E_THINK` |
+| embarrassed (and triangle_exclamation) | `E_SCARED` |
+| silly | `E_DIZZY` |
+| sleepy | `E_SLEEPY` |
 
-Tuning with the graph: do a test fall over something soft. If the graph never gets below the `FREEFALL_G` line, raise `FREEFALL_G`. If the spike is below `IMPACT_G`, lower it. For shaking, watch `dyn`: it must go above `SHAKE_G` on each swing. Test falls over a bed or cushion, never a hard floor.
+## 11. Custom emotions and faces
+Everything goes in `include/face/Custom.h`, in `registerCustomAssets()`; no app file changes. Full examples in `docs/EMOTIONS_AND_FACES.md`.
+```cpp
+// a new emotion
+Preset p;                                // starts as the neutral face
+p.look.eyeH = 36; p.look.pupil = 9;      // shape (all fields: face/Look.h)
+p.fx = FX_SPARKLE; p.timed = true; p.ms = 2000; p.ease = 1.5f;
+Emo excited = registerEmotion("excited", p);
+linkXiaozhiEmotion("laughing", excited); // Xiaozhi's "laughing" now shows it
 
-## Dino game
-
-- Click to start, click to jump, click to retry. Hold to open the menu; coming back from the menu **pauses** the game (click to resume).
-- The speed rises with your score. Cacti come in two sizes. After score 250 **birds** appear flying over a standing dino: do not jump for those.
-- Your jump can be buffered: a click just before landing jumps again on landing.
-- Every 700 points the screen inverts (night mode). The high score is saved in flash and survives power off.
-- The original bitmaps are scaled down on screen (dino 18x19, cacti 8x16 and 15x16), leaving headroom above the dino. The dino has a running animation.
-- Tuning (top of the private section in `DinoApp.h`): `DINO_W/DINO_H`, `CACTUS_H`, `CACTUS1_W`, `CACTUS2_W` (sizes, hitboxes follow automatically), `GRAV` / `JUMP_V` (jump height and hang time), `SPEED0`, `SPEED_PER_POINT`, `SPEED_MAX` (difficulty), `BIRD_FROM_SCORE`, `BIRD_Y`, `NIGHT_MODE`.
-
-## Project layout (what is for what)
-
+// a new face: derive from FaceStyle, implement draw(), then
+registerFace("dots", makeDotsFace);      // and set FACE_STYLE "dots" in app/app_config.h
 ```
-platformio.ini        board, PSRAM/flash settings, library
-src/
-  config.h            pins, button timing, motion thresholds, menu layout, WiFi, timezone. Change settings here.
-  Button.h            button state machine -> events (single/double/triple/long, or raw press)
-  Mpu.h               MPU6500 driver (raw I2C), fall and shake detection, event queue
-  App.h               App base class, AppManager (long press = menu), AppEntry
-  main.cpp            display setup, app list (ENTRIES), main loop
-  ui/Icons.h          menu icons drawn with lines/circles (scalable)
-  face/
-    Look.h            the numbers that describe a face (eye size, corners, pupil, lids...)
-    Emotions.h        the emotions: one preset per emotion, plus the startup animation script
-    Face.h            draws a face from a Look (eyes, pupils, lids, hearts, spirals, small drawings)
-  apps/
-    BuddyApp.h        the behavior: what makes the buddy feel what (clicks, motion, time, idle life)
-    MenuApp.h         icon carousel menu with sliding animation
-    ClockApp.h        NTP clock, two faces (needs WiFi)
-    StopwatchApp.h    stopwatch with laps and progress bar
-    DinoApp.h         dino runner game
-    MotionApp.h       live MPU6500 values page
+Limits: 16 custom emotions, 16 run-time links, 8 faces.
+
+## 12. Display and animation system
+- U8g2 `U8G2_SSD1306_128X64_NONAME_F_HW_I2C` (full buffer), I2C at 400 kHz, one frame every `FRAME_MS` (33 ms, about 30 fps).
+- The face is a `Look` (eye size, corner radii, pupils, lids, cheeks, hearts, spirals...). An emotion is a `Preset` (a `Look` + effects `FX_TEAR/SWEAT/STARS/ZZZ/ANGER/HEARTS/SPARKLE` + text + duration + `ease`). The face never jumps: it eases the current `Look` toward the target each frame (`FaceStyle::step`).
+- Apps draw through the active `FaceStyle`; the built-in face is "eyes". A timed emotion lasts `ms`, then the normal face returns.
+- `ui/WifiBanner.h` draws short messages over any app; `ui/Icons.h` holds the menu icons.
+- Button events (`Button.h`): single, double, triple, long press; `poll(true)` is raw mode for games (instant press, no click counting).
+
+## 13. Available apps and games
+| App | What it does | Controls |
+|---|---|---|
+| Buddy | animated face; reacts to clicks, falls, shaking, tilt, being alone | click = happy, double = love, triple = dizzy |
+| Time | clock, analog + digital or big digital, from NTP | click = switch face, double = 12h / 24h |
+| Stopwatch | keeps running while you are in the menu | click = start/stop, double = lap / reset |
+| **Dino** (the only game) | endless runner, high score kept in flash | click = jump, hold = menu |
+| Motion | live MPU6500 values and a graph to tune falls and shakes | click = switch page |
+| Assistant | Xiaozhi conversation | click = talk/stop, double = volume, triple = reconnect Wi-Fi |
+| Settings | Wi-Fi, Xiaozhi code, device info | click = next page, double = previous |
+
+Long press opens the menu from every app. In the menu: click = next, double = previous, long press = open.
+
+## 14. Adding an app or a game
+There is no separate games framework (it was left out on purpose): a game is an app. Create `include/apps/MyGame.h` with a class derived from `App` (`onEnter`, `onButton`, `update`, `draw`; override `wantsRawPress()` to get instant presses), create one instance in `main.cpp` and add one line to `ENTRIES`:
+```cpp
+MyGame myGame;
+{"My game", &myGame, iconGeneric},
 ```
+Dino (`DinoApp.h`) is the reference: raw presses, high score in `Preferences`.
 
-Rules that keep it working:
-- Never block: no `delay()` in `update()`, `draw()` or `onButton()`.
-- `draw()` only draws; the screen is cleared before every frame (~30 fps).
-- State that must survive the menu (like a running stopwatch) lives inside the app object. Only the active app gets `update()` calls, so a game is effectively paused in the menu.
+## 15. Adding a new board
+Short: copy `include/hardware/_template/` to `include/hardware/<name>/`, fill in `pins.h`, add one line each in `hardware/board_select.h` and `hardware/xiaozhi_board.h`, and put `-DDESKBOT_BOARD_<NAME>` in `platformio.ini`. If the audio or display hardware differs, copy `lib/xiaozhi-library/src/boards/deskbuddy/`. Steps in `docs/ADDING_A_BOARD.md`. Only the Desk buddy board has been built; a second board has not been tried.
 
-## How the Buddy face works
+## 16. Settings menu
+Menu -> Settings. Single click = next page, double click = previous page.
+- **Wi-Fi:** SSID, status, IP, signal; in setup mode the network name, password and address. Triple click twice = forget the network.
+- **Xiaozhi:** the verification code while activation is pending, `Activated` afterwards.
+- **Device:** MAC, free heap and PSRAM, uptime, build date, FPS (about 30 is normal).
 
-Three layers, each in its own file:
-1. **`face/Look.h`**: a `Look` is a list of numbers (eye size, corner radii, pupil size and direction, lid, slant, cheek, wink, heart, spiral...).
-2. **`face/Emotions.h`**: each emotion is a *preset* in `preset()`: it only lists what differs from the neutral face, plus the small drawings (`FX_...`), an optional text, and whether it lasts a set time. The startup animation is a short list (`BOOT_SCRIPT`) of "at this time show this emotion".
-3. **`BuddyApp.h`**: the behavior. `feel(E_HAPPY)` switches emotion; `updateEmotion()`, `updateLife()`, `updateTilt()` and `updateBoot()` decide when. Every step it builds the target `Look` and the face eases toward it about 30 times a second, which is why changes always look smooth.
+To add a page: derive from `SettingsPage` and add it in the `SettingsApp` constructor (`include/apps/SettingsApp.h`).
 
-Where to tweak:
-- How an emotion looks: its `case` in `preset()` (for example angry: `eyeH`, `slant`, `pupil`, `shake`).
-- How long it lasts, what text or drawings it has: the same case (`p.ms`, `p.text`, `p.fx`).
-- When it happens: `BuddyApp.h` (`onButton`, `onMotion`, the 25/45/60 s timers in `updateEmotion`).
-- Speed of changes: the two numbers in `_face.step(...)` in `update()` (higher = snappier).
-- Eye size and spacing of the neutral face: the defaults at the top of `Look.h`.
-- Add an emotion: add it to `enum Emo`, give it a `case` in `preset()`, trigger it with `feel(...)` in `BuddyApp.h`.
-- Change the startup animation: edit `BOOT_SCRIPT` (time, emotion, look direction, text).
+## 17. Global configuration reference
+`include/config.h` includes `hardware/board_select.h` (the pins above) and `app/app_config.h`:
 
-## Add a new app
+| Setting | Default | Meaning |
+|---|---|---|
+| `BOOT_ANIMATION` | 1 | start-up face animation |
+| `FACE_STYLE` | "eyes" | active face |
+| `FRAME_MS` | 33 | frame interval |
+| `DEBOUNCE_MS`, `MULTI_CLICK_GAP_MS`, `LONG_PRESS_MS` | 30, 300, 800 | button timing |
+| `FREEFALL_G`, `FREEFALL_MS`, `IMPACT_G` | 0.40, 70, 1.5 | fall detection |
+| `SHAKE_G`, `SHAKE_SWINGS`, `SHAKE_WINDOW_MS`, `SHAKE_HOLD_MS` | 0.60, 3, 1000, 400 | shake detection |
+| `TILT_DEADBAND_DEG`, `TILT_EXTREME_DEG`, `TILT_SWAP`, `TILT_FLIP_X/Y` | 12, 50, 0, 0, 0 | tilt response and axis flips |
+| `MENU_ICON_Y`, `MENU_LABEL_Y`, `MENU_DOTS_Y` | 20, 52, 59 | menu layout |
+| `TZ_POSIX`, `NTP_SERVER` | `<+06>-6`, `pool.ntp.org` | time zone (UTC+6) and time server |
+| `WIFI_AP_SSID`, `WIFI_AP_PASSWORD` | DeskBot-Setup, deskbot-setup | setup network (`""` password = open) |
+| `WIFI_MAX_RETRIES`, `WIFI_CONNECT_TIMEOUT_MS` | 5, 12000 | attempts before setup mode |
+| `WIFI_AP_HOLD_MS`, `WIFI_AP_RETRY_MS` | 15000, 60000 | keep the setup network after success; retry the saved network |
 
-1. Create `src/apps/MyApp.h` with `class MyApp : public App`. Implement `draw()`, plus `onButton`, `update`, `onEnter`, `onExit` as needed. For a game return `true` from `wantsRawPress()` and react to `B_PRESS`.
-2. Optional: add an icon function to `ui/Icons.h` (`void iconMy(U8G2& d, int cx, int cy, int size)`).
-3. In `main.cpp`: include the file, create one instance, and add `{"Name", &myApp, iconMy}` to `ENTRIES`. Leave the icon out (`0`) to get a generic icon.
+Xiaozhi's own settings are in `xiaozhi_config.h`. Shared state lives in the global instances `wifiManager`, `timeSync` (defined in `main.cpp`) and `Xiaozhi` (library).
 
-## Check that your files are current
-
-The project was built in many steps, so it is easy to miss a file when copying. `MANIFEST.txt` lists every file with a fingerprint. From the project folder run:
-
+## 18. Build and flash
 ```
-python tools/verify_files.py
+pio run                      # build
+pio run -t upload            # build + flash over USB
+pio device monitor           # serial log, 115200 baud
 ```
+Last measured build: flash 1,816,818 bytes (44.0% of one app slot), static RAM 60,292 bytes (18.4%). After a change of `partitions.csv`, flash by USB once (the table is written at 0x8000). To start clean, delete `.pio/build`.
+Tests that run on the PC without the board: `tools/host_tests/README.md`.
 
-(in the PlatformIO terminal `python` works). It prints `OK`, `CHANGED` or `MISSING` for each file. `CHANGED` means that file is not the listed version: copy it again (or you edited it on purpose). Line endings do not matter.
+## 19. OTA update mechanism
+- Updates today are **by USB**. Server-driven OTA exists in the code (`Ota::Upgrade`: writes the other slot, then switches) but is **disabled** (`XIAOZHI_ALLOW_FIRMWARE_OTA 0`). There is no ArduinoOTA or web upload.
+- The bootloader has automatic rollback enabled (verified: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`); a new OTA firmware is confirmed only after a successful server version check.
+- Wi-Fi and settings are in `nvs` and survive updates. Details: `docs/OTA_AND_FLASH.md`.
 
-## Roadmap (ideas for next)
+## 20. Flash memory and partitions
+16 MB flash, layout from `partitions.csv` (check with `python tools/check_partitions.py partitions.csv --firmware-bytes 1816818`):
+```
+0x000000 bootloader | 0x008000 partition table | 0x009000 nvs 16 KB | 0x00E000 otadata 8 KB
+0x020000 ota_0 3.94 MB | 0x410000 ota_1 3.94 MB | 0x800000..0x1000000 unused 8 MB
+```
+`nvs` holds the saved Wi-Fi, Xiaozhi settings (volume, device UUID, server details) and the Dino high score. `otadata` selects the boot slot. Optional bigger layout: `docs/partitions.16mb-proposal.csv` (not used).
 
-- **Sound:** a small buzzer for beeps (greeting at startup, "oh no" when falling, a happy chirp, alarm).
-- **Alarm / timers:** alarm clock with the buddy waking you up, Pomodoro timer where the buddy sleeps during the break.
-- **Settings page:** brightness, sleep timeout, startup animation on/off, tilt direction calibration, WiFi, time zone.
-- **Moods that last:** energy and affection levels that rise with attention and fall over time, so the buddy gets bored, clingy or sleepy.
-- **Pick-up and put-down, tap detection** (the MPU6500 can do both): happy when lifted, a double tap on the case to wake it.
-- **React to events from any screen:** falls and shakes already work on the Buddy screen only.
-- **Day and night:** sleepy at night, sparkly in the morning, using the clock.
-- **Weather and info:** WiFi weather with a matching face (sun, rain), or a notification mode.
-- **Games:** a second game (flappy, snake), high scores kept in flash like the dino.
-- **Update over WiFi** (OTA) so you can upload without the cable.
-- **More faces:** a few eye styles you can choose in settings.
+## 21. Troubleshooting
+| Problem | Cause / fix |
+|---|---|
+| No `DeskBot-Setup` network | the board runs an older firmware (compare the flash size in the build log), or a saved network connected. The serial monitor shows `[wifi] ...` lines at boot |
+| Setup page does not open by itself | browse to `http://192.168.4.1/`; some phones need mobile data off |
+| Time wrong by hours | the clock must only come from `TimeSync` (NTP) and `TZ_POSIX`. It stays on "Syncing time" if UDP port 123 is blocked |
+| Speech often not recognized | microphone clipping: raise `AUDIO_MIC_SHIFT` (try 16, then 17); keep the mic away from the speaker; the INMP441 L/R pin must be at GND |
+| Hiss while it speaks | amplifier supply/gain: 5 V supply, 100 uF + 0.1 uF at the amp, GAIN pin; check that mic and speaker pins do not overlap |
+| Build error about a missing `board_ids.h`, `camera.h` or `backlight.h` | old files left in the project: unzip into a fresh folder, delete `.pio/build` |
+| Build error "No board selected" | `-DDESKBOT_BOARD_DESKBUDDY` missing in `platformio.ini` |
+| Assistant stays on "Starting" | no Wi-Fi yet (setup mode), or the server cannot be reached |
+| Everything feels slow | Settings -> Device shows FPS; about 30 is normal |
 
-## Asking Claude for help
-
-Start a new chat and attach or paste this README plus the files involved. Say what you want in one clear sentence and what you see on the OLED. Templates:
-
-- **New app:** "Here is my deskbuddy README and App.h. Add a [Pomodoro] app: [25 min work, 5 min break, single click start/pause]. Include a menu icon."
-- **Change an emotion's look:** "Here is face/Emotions.h. Make the [angry] preset [less tilted and shorter]. Only change that preset."
-- **Change when something happens:** "Here is BuddyApp.h. Make the buddy [sad after 40 s instead of 25 s]."
-- **Game tuning:** "Here is DinoApp.h. Make the game [easier at the start / faster later / no night mode]."
-- **Bug:** "Here is [file]. I do [action] and the OLED shows [what you see], but I expected [what you expect]. Serial output: [paste]."
-- **Hardware:** "I added [a buzzer on GPIO 5]. Here is the README and main.cpp. Make the buddy [beep when it falls]."
-- **Sensor tuning:** "Here is config.h. On the Motion graph a drop goes down to [0.3 g] and the landing spike is [2 g]. The buddy [does not notice it / gets angry too easily]. Retune the motion limits."
-- **Graphics:** "Here is [MenuApp.h / StopwatchApp.h / ClockApp.h]. Redesign the screen: [what you want]. Keep the controls the same."
-
-Ask for changes to one file at a time and say "only return the changed files". Update this README whenever controls or files change, so it always matches the code.
+## 22. Extending and contributing
+- Keep hardware (pins) in `include/hardware/<board>/`, everything else in `app/app_config.h`; do not hard-code pins or timings in apps.
+- New screens are apps; new settings pages are `SettingsPage` classes; new emotions and faces go in `face/Custom.h`.
+- Only the Arduino loop task may use the display and U8g2. Other tasks write state, the loop reads it.
+- Keep loop code non-blocking.
+- After changing the Wi-Fi logic, the emotion map or the partitions, run the PC tests (`tools/host_tests`) and `tools/check_partitions.py`, and add a note to `CHANGES.md`.
+- Left out on purpose: wake word (needs esp-sr), a games framework, a second board, encryption of the saved Wi-Fi password.

@@ -1,7 +1,7 @@
 #include "../../xiaozhi_config.h"
-#include "../board_ids.h"
 
-#if XIAOZHI_BOARD_ID == BOARD_ID_DESKBUDDY  // "deskbuddy"
+// Compiled only when this board is selected (-DDESKBOT_BOARD_DESKBUDDY in platformio.ini)
+#if defined(DESKBOT_BOARD_DESKBUDDY)
 
 #include "../common/wifi_board.h"
 #include "../../audio/codecs/no_audio_codec.h"
@@ -42,4 +42,4 @@ public:
 
 DECLARE_BOARD(DeskBuddyBoard);
 
-#endif // XIAOZHI_BOARD_ID == BOARD_ID_DESKBUDDY
+#endif // DESKBOT_BOARD_DESKBUDDY

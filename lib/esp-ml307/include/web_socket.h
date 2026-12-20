@@ -43,7 +43,7 @@ private:
     bool handshake_completed_ = false;
     bool connected_ = false;
     
-    // FreeRTOS 事件组用于同步握手
+    // FreeRTOS event group used to synchronize the handshake
     EventGroupHandle_t handshake_event_group_;
     static const EventBits_t HANDSHAKE_SUCCESS_BIT = BIT0;
     static const EventBits_t HANDSHAKE_FAILED_BIT = BIT1;

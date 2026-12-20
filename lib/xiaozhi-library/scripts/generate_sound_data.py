@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-将 OGG 音频文件转换为 C 头文件 (PROGMEM 数组)
-用于 Arduino 库中嵌入音频资源
+Convert OGG sound files to a C header (PROGMEM arrays)
+Used to embed sounds in the Arduino library
 
 Usage:
-    python generate_sound_data.py --language zh-CN --output src/assets/sound_data.h
+    python generate_sound_data.py --language en-US --output src/assets/sound_data.h
 """
 
 import argparse
@@ -60,7 +60,7 @@ def sanitize_name(filename):
 
 def main():
     parser = argparse.ArgumentParser(description='Convert OGG files to C arrays')
-    parser.add_argument('--language', default='zh-CN', help='Language code (default: zh-CN)')
+    parser.add_argument('--language', default='en-US', help='Language code (default: en-US)')
     parser.add_argument('--assets-dir', default=None, help='Assets directory path')
     parser.add_argument('--output', required=True, help='Output header file path')
     args = parser.parse_args()

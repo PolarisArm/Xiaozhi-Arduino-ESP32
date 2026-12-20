@@ -1,6 +1,7 @@
 #pragma once
 #include "../App.h"
 #include "../face/Face.h"
+#include "../face/Faces.h"
 #include "../face/Emotions.h"
 
 // The buddy. This file is the BEHAVIOR: what makes it feel what. How each emotion LOOKS is in
@@ -21,8 +22,6 @@ class BuddyApp : public App {
   BuddyApp() {
     _nextBlink = 2500;
     _nextAction = 6000;
-    _face.snap(preset(E_IDLE).look);
-    if (BOOT_ANIMATION) { _face.cur.eyeW = 0; _face.cur.eyeH = 2; }   // the startup animation grows the eyes from nothing
   }
 
   void onEnter() override {
@@ -90,7 +89,8 @@ class BuddyApp : public App {
     }
 
     // the face eases toward the target look (faster during the startup animation)
-    _face.step(targetLook(now), _booting ? 0.35f : 0.28f, _booting ? 0.3f : 0.2f);
+    float ease = easeOf(effectiveEmo());                 // some emotions change faster or slower
+    face().step(targetLook(now), fminf(1.0f, (_booting ? 0.35f : 0.28f) * ease), fminf(1.0f, (_booting ? 0.3f : 0.2f) * ease));
 
     _bounceV += 0.9f;                                // bounce physics (px, y grows downward)
     _bounceY += _bounceV;
@@ -104,11 +104,19 @@ class BuddyApp : public App {
     Emo e = effectiveEmo();
     uint8_t fx = (_booting && !_bootFx) ? (uint8_t)FX_NONE : preset(e).fx;
     const char* text = (e == E_OOH && !_booting) ? "OOOOH!" : _text;
-    _face.draw(d, now, blinkAmt(now), (int)_bounceY, fx, text);
+    face().draw(d, now, blinkAmt(now), (int)_bounceY, fx, text);
   }
 
  private:
-  Face _face;
+  FaceStyle* _f = nullptr;
+  FaceStyle& face() {                                  // the active face, created the first time it is needed
+    if (!_f) {
+      _f = makeFace();
+      _f->snap(preset(E_IDLE).look);
+      if (BOOT_ANIMATION) { _f->cur.eyeW = 0; _f->cur.eyeH = 2; }   // the startup animation grows the eyes from nothing
+    }
+    return *_f;
+  }
 
   // --- the current emotion ---
   Emo _emo = E_IDLE;

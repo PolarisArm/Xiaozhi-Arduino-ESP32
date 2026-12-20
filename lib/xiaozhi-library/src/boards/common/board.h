@@ -9,8 +9,6 @@
 #include <functional>
 #include <network_interface.h>
 
-#include "backlight.h"
-#include "camera.h"
 #include "../../assets.h"
 
 /**
@@ -47,14 +45,14 @@ class AudioCodec;
 class Display;
 class Board {
 private:
-    Board(const Board&) = delete; // 禁用拷贝构造函数
-    Board& operator=(const Board&) = delete; // 禁用赋值操作
+    Board(const Board&) = delete; // copy constructor disabled
+    Board& operator=(const Board&) = delete; // assignment disabled
 
 protected:
     Board();
     std::string GenerateUuid();
 
-    // 软件生成的设备唯一标识
+    // Software-generated unique device id
     std::string uuid_;
 
 public:
@@ -66,11 +64,9 @@ public:
     virtual ~Board() = default;
     virtual std::string GetBoardType() = 0;
     virtual std::string GetUuid() { return uuid_; }
-    virtual Backlight* GetBacklight() { return nullptr; }
     virtual AudioCodec* GetAudioCodec() = 0;
     virtual bool GetTemperature(float& esp32temp);
     virtual Display* GetDisplay();
-    virtual Camera* GetCamera();
     virtual XiaozhiNetworkInterface* GetNetwork() = 0;
     virtual void StartNetwork() = 0;
     virtual void SetNetworkEventCallback(NetworkEventCallback callback) { (void)callback; }

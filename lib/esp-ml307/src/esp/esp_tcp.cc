@@ -61,7 +61,7 @@ void EspTcp::Disconnect() {
         receive_thread_.join();
     }
     
-    // 调用断连回调
+    // Call the disconnect callback
     if (disconnect_callback_) {
         disconnect_callback_();
     }
@@ -72,19 +72,19 @@ int EspTcp::Send(const std::string& data) {
     size_t data_size = data.size();
     const char* data_ptr = data.data();
     int retry_count = 0;
-    const int max_retries = 1000; // 最大重试次数，避免无限循环
+    const int max_retries = 1000; // maximum retries, avoids an endless loop
     
     while (total_sent < data_size && retry_count < max_retries) {
         int ret = send(tcp_fd_, data_ptr + total_sent, data_size - total_sent, 0);
         
         if (ret > 0) {
             total_sent += ret;
-            retry_count = 0; // 成功发送后重置重试计数
+            retry_count = 0; // reset the retry count after a successful send
             continue;
         }
         
         if (ret == 0) {
-            // 连接已关闭
+            // Connection closed
             connected_ = false;
             ESP_LOGE(TAG, "Connection closed during send");
             if (disconnect_callback_) {
@@ -93,15 +93,15 @@ int EspTcp::Send(const std::string& data) {
             return total_sent;
         }
         
-        // ret < 0, 检查错误类型
+        // ret < 0, check the error type
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
-            // 暂时性错误，短暂等待后重试
+            // Temporary error, wait a moment and retry
             retry_count++;
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;
         }
         
-        // 其他错误，认为连接失败
+        // Other error: treat the connection as failed
         connected_ = false;
         ESP_LOGE(TAG, "Send failed: ret=%d, errno=%d", ret, errno);
         if (disconnect_callback_) {
@@ -124,7 +124,7 @@ void EspTcp::ReceiveTask() {
         int ret = recv(tcp_fd_, data.data(), data.size(), 0);
         if (ret <= 0) {
             connected_ = false;
-            // 接收失败或连接断开时调用断连回调
+            // Call the disconnect callback when receiving fails or the connection drops
             if (disconnect_callback_) {
                 disconnect_callback_();
             }

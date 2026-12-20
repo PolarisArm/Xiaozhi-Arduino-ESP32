@@ -4,18 +4,14 @@
 #include <math.h>
 #include "Look.h"
 #include "Emotions.h"
+#include "FaceStyle.h"
 
 // Draws the face from a Look. It knows nothing about emotions or buttons:
 // BuddyApp decides the target Look, the Face eases toward it and draws it.
-class Face {
+class Face : public FaceStyle {             // the built-in "eyes" face
  public:
-  Look cur;                                   // what is drawn right now
-
-  void snap(const Look& t) { cur = t; }
-  void step(const Look& target, float k, float kSlow) { cur.approach(target, k, kSlow); }
-
   // blink: 0..1 (1 = closed)   bounce: vertical offset in px   fx: FX_ flags   text: bottom line or nullptr
-  void draw(U8G2& d, unsigned long now, float blink, int bounce, uint8_t fx, const char* text) {
+  void draw(U8G2& d, unsigned long now, float blink, int bounce, uint8_t fx, const char* text) override {
     const Look& L = cur;
     float melt = fmaxf(L.heart, L.spiral);                      // the eyes melt into hearts / spirals
     int w = (int)lroundf(L.eyeW);
