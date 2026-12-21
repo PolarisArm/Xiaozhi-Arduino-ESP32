@@ -33,7 +33,7 @@ Check it yourself: `python tools/check_partitions.py partitions.csv --firmware-b
 ## How firmware gets updated
 1. **USB (PlatformIO upload).** Always works. It writes the bootloader, the table, `boot_app0.bin` and `firmware.bin` (to `ota_0`). The `nvs` partition is not touched, so saved Wi-Fi and settings stay.
 2. **Xiaozhi server OTA.** The code is there (`Ota::Upgrade`: downloads into the *other* slot with `esp_ota_begin/write/end`, then `esp_ota_set_boot_partition`, then reboot). It is **switched off**: `XIAOZHI_ALLOW_FIRMWARE_OTA` is 0, so the server can never replace your firmware. When it is 1: at every boot the device asks the server for the version; if the server names a newer firmware URL it downloads it. The running slot is never modified, and the boot slot only changes after the whole image was written and checked, so an interrupted download leaves the current firmware running.
-3. **ArduinoOTA / upload from a web page: not implemented in this project.**
+3. **ArduinoOTA from your PC (`pio run -e ota -t upload`).** Implemented in `include/net/OtaUpdate.h`, host-tested, not yet tried on the device. It writes the other app slot with the Arduino `Update` library and reboots; the OLED shows a progress bar. Password in `app/app_config.h` (`OTA_PASSWORD`) and in `[env:ota]`. Upload from a web page is not implemented.
 
 ## Rollback
 **Verified on your PC:** the Arduino bootloader has `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` (line 424 of `framework-arduinoespressif32-libs/esp32s3/sdkconfig`). So the two-slot layout supports safe updates with automatic rollback:

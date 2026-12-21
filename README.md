@@ -7,13 +7,13 @@ This README describes what is in the code. A feature is only marked *confirmed* 
 
 | Feature | Status |
 |---|---|
-| Face, menu, Time, Stopwatch, Dino, Motion apps | worked before the Xiaozhi integration |
-| Xiaozhi assistant (mic, speaker, Opus, WebSocket) | built; recognition and sound **confirmed** after the mic gain fix |
-| Wi-Fi manager (setup network + page, saved in flash) | built; saving and reloading the network **seen working**; retry/fallback not tested |
-| Settings app, on-screen IP banner | built; the banner **seen on the device** (rule changed afterwards: first-time setup only) |
-| Emotion mapping and the custom emotion / face framework | built; mapping host-tested; faces **not yet checked** after the refactor |
-| Clock from its own NTP sync (independent of Xiaozhi) | **new, not yet built or tested** |
-| New partition table (`otadata` at 0xE000) | **new, not yet tested on the board** |
+| Face, menu, Time, Stopwatch, Dino, Motion apps | working |
+| Xiaozhi assistant (mic, speaker, Opus, WebSocket) | working (confirmed) |
+| Wi-Fi manager (setup network + page, saved in flash), Settings app, IP banner | working (confirmed) |
+| Emotion mapping and the custom emotion / face framework | working (confirmed); custom examples in the docs were not built |
+| Clock from its own NTP sync (independent of Xiaozhi) | working (confirmed) |
+| New partition table (`otadata` at 0xE000) | working (confirmed: boots, Wi-Fi kept) |
+| Update over Wi-Fi from the PC (ArduinoOTA, `[env:ota]`) | **new: written and host-tested, not yet built or tried on the device** |
 
 ---
 
@@ -203,6 +203,7 @@ To add a page: derive from `SettingsPage` and add it in the `SettingsApp` constr
 | `WIFI_AP_SSID`, `WIFI_AP_PASSWORD` | DeskBot-Setup, deskbot-setup | setup network (`""` password = open) |
 | `WIFI_MAX_RETRIES`, `WIFI_CONNECT_TIMEOUT_MS` | 5, 12000 | attempts before setup mode |
 | `WIFI_AP_HOLD_MS`, `WIFI_AP_RETRY_MS` | 15000, 60000 | keep the setup network after success; retry the saved network |
+| `OTA_ENABLED`, `OTA_HOSTNAME`, `OTA_PASSWORD` | 1, deskbot, deskbot-ota | update over Wi-Fi (empty password = off); same password in `[env:ota]` |
 
 Xiaozhi's own settings are in `xiaozhi_config.h`. Shared state lives in the global instances `wifiManager`, `timeSync` (defined in `main.cpp`) and `Xiaozhi` (library).
 
@@ -210,15 +211,19 @@ Xiaozhi's own settings are in `xiaozhi_config.h`. Shared state lives in the glob
 ```
 pio run                      # build
 pio run -t upload            # build + flash over USB
+pio run -e ota -t upload     # build + update over Wi-Fi (see section 19)
 pio device monitor           # serial log, 115200 baud
 ```
 Last measured build: flash 1,816,818 bytes (44.0% of one app slot), static RAM 60,292 bytes (18.4%). After a change of `partitions.csv`, flash by USB once (the table is written at 0x8000). To start clean, delete `.pio/build`.
 Tests that run on the PC without the board: `tools/host_tests/README.md`.
 
 ## 19. OTA update mechanism
-- Updates today are **by USB**. Server-driven OTA exists in the code (`Ota::Upgrade`: writes the other slot, then switches) but is **disabled** (`XIAOZHI_ALLOW_FIRMWARE_OTA 0`). There is no ArduinoOTA or web upload.
-- The bootloader has automatic rollback enabled (verified: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`); a new OTA firmware is confirmed only after a successful server version check.
-- Wi-Fi and settings are in `nvs` and survive updates. Details: `docs/OTA_AND_FLASH.md`.
+Two ways to update, both available:
+1. **USB** (`pio run -t upload`): always works, and is the recovery path.
+2. **Over Wi-Fi from your PC** (`pio run -e ota -t upload`): ArduinoOTA (`include/net/OtaUpdate.h`). It runs once Wi-Fi is up (not in setup mode). The OLED shows "Updating firmware" with a progress bar, then the device reboots. Requirements: the PC is on the same Wi-Fi; `--auth` in `[env:ota]` equals `OTA_PASSWORD` (`app/app_config.h`); `upload_port` is `deskbot.local` or the IP from Settings -> Wi-Fi. On Windows allow the PlatformIO Python through the firewall (the device connects back to the PC). **Change the default password.**
+
+Not used: the Xiaozhi server's own firmware OTA (`Ota::Upgrade`), which is **disabled** (`XIAOZHI_ALLOW_FIRMWARE_OTA 0`); the server can never replace your firmware.
+The bootloader has automatic rollback enabled (verified: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`). I believe the Arduino core confirms a new image at start-up, so an update that boots but misbehaves is not rolled back; this was not tested. Wi-Fi and settings are in `nvs` and survive updates. Details: `docs/OTA_AND_FLASH.md`.
 
 ## 20. Flash memory and partitions
 16 MB flash, layout from `partitions.csv` (check with `python tools/check_partitions.py partitions.csv --firmware-bytes 1816818`):
@@ -239,6 +244,7 @@ Tests that run on the PC without the board: `tools/host_tests/README.md`.
 | Build error about a missing `board_ids.h`, `camera.h` or `backlight.h` | old files left in the project: unzip into a fresh folder, delete `.pio/build` |
 | Build error "No board selected" | `-DDESKBOT_BOARD_DESKBUDDY` missing in `platformio.ini` |
 | Assistant stays on "Starting" | no Wi-Fi yet (setup mode), or the server cannot be reached |
+| `pio run -e ota` cannot find the device | PC and device on the same Wi-Fi? Device not in setup mode? Use the IP instead of `deskbot.local`; allow Python in the Windows firewall; password equal in both places |
 | Everything feels slow | Settings -> Device shows FPS; about 30 is normal |
 
 ## 22. Extending and contributing

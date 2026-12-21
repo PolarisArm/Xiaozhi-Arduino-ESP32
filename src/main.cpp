@@ -15,6 +15,7 @@
 #include "face/Custom.h"
 #include "net/WifiManager.h"
 #include "net/TimeSync.h"
+#include "net/OtaUpdate.h"
 #include "ui/WifiBanner.h"
 #include "apps/MenuApp.h"
 
@@ -23,6 +24,7 @@ Button button;
 AppManager appManager;
 WifiManager wifiManager;
 TimeSync    timeSync;
+OtaUpdate   otaUpdate;
 Mpu6500 mpu;
 
 // ---- app registry: to add an app, create it in src/apps/ and add one line here ----
@@ -47,6 +49,21 @@ MenuApp menuApp(ENTRIES, sizeof(ENTRIES) / sizeof(ENTRIES[0]));
 
 unsigned long lastFrame = 0;
 
+// shown while a firmware update arrives over Wi-Fi (called from inside ArduinoOTA, the normal drawing is paused then)
+static void drawOtaProgress(unsigned pct) {
+  if (pct > 100) pct = 100;
+  display.clearBuffer();
+  display.setFont(u8g2_font_6x13B_tr);
+  display.drawStr(14, 24, "Updating firmware");
+  display.drawFrame(14, 34, 100, 10);
+  display.drawBox(14, 34, pct, 10);
+  char b[8];
+  snprintf(b, sizeof(b), "%u%%", pct);
+  display.setFont(u8g2_font_6x10_tr);
+  display.drawStr((128 - display.getStrWidth(b)) / 2, 58, b);
+  display.sendBuffer();
+}
+
 void setup() {
   Serial.begin(115200);
   button.begin();
@@ -63,6 +80,8 @@ void setup() {
   // Wi-Fi credentials are not in the source: Xiaozhi reconnects with the credentials saved on the device.
   registerCustomAssets();                  // your emotions / faces (include/face/Custom.h)
   setActiveFace(FACE_STYLE);               // the face the apps draw
+  otaUpdate.drawProgress = drawOtaProgress;
+  otaUpdate.begin();                       // update over Wi-Fi (starts once Wi-Fi is up)
   wifiManager.begin();                     // saved network, or the setup network + page
   Xiaozhi.useExternalWifi();               // the Wi-Fi manager owns the connection
   Xiaozhi.begin();
@@ -76,6 +95,7 @@ void loop() {
 
   wifiManager.loop(now);                   // reconnects, serves the setup page (never blocks)
   timeSync.loop(wifiManager.connected());  // starts NTP once Wi-Fi is up
+  otaUpdate.loop(wifiManager.connected()); // answers firmware updates sent from the PC
 
   mpu.update(now);                         // read new motion samples
   MotionEvent me; float arg;

@@ -45,6 +45,12 @@
 #define TZ_POSIX   "<+06>-6"     // POSIX TZ string, this one is UTC+6
 #define NTP_SERVER "pool.ntp.org"
 
+// ---- update over Wi-Fi (include/net/OtaUpdate.h) ----
+// The same password goes into [env:ota] in platformio.ini (upload_flags = --auth=...). It is public in the source: set your own.
+#define OTA_ENABLED  1                  // 0 = no update over Wi-Fi, USB only
+#define OTA_HOSTNAME "deskbot"          // the device is reachable as deskbot.local
+#define OTA_PASSWORD "deskbot-ota"      // must not be empty (empty = update over Wi-Fi stays off)
+
 // ---- Wi-Fi manager (include/net/WifiManager.h) ----
 // There are NO home Wi-Fi credentials in the source: you enter them once on the setup page and they are
 // saved in the device's flash. The setup page is served by the device's own access point (AP).

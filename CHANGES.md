@@ -184,3 +184,9 @@ include/app/app_config.h         everything else: features, timing, motion/tilt,
 
 ## README
 - `README.md` rewritten (22 sections) from the code as it is, with a status table of what was seen working on the device and what is still untested. Old `docs/DeskBot.md` removed (replaced by the README).
+
+## Update over Wi-Fi (ArduinoOTA), after your "everything works"
+- `include/net/OtaUpdate.h` + settings `OTA_ENABLED`, `OTA_HOSTNAME`, `OTA_PASSWORD` in `app/app_config.h`; started from `main.cpp` once Wi-Fi is up,
+  progress screen on the OLED (`drawOtaProgress`), `[env:ota]` in `platformio.ini` (`pio run -e ota -t upload`). USB upload is unchanged.
+- Never runs with an empty password. `README.md` status table now marks the earlier features as confirmed by you.
+- Host test `tools/host_tests/ota_update.cpp` passes. Not compiled or tried on the device. Not done: showing the hostname on the Settings screen (no free row).
